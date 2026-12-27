@@ -64,6 +64,12 @@ def upgrade() -> None:
         "FOR ALL TO usiar_dispatcher USING (true) WITH CHECK (true)"
     )
 
+    # Narrow table-level privileges further than the default application
+    # DML grants: API may append outbox events but cannot inspect or publish them.
+    op.execute("REVOKE SELECT, UPDATE, DELETE ON TABLE outbox_events FROM usiar_app")
+    op.execute("GRANT INSERT ON TABLE outbox_events TO usiar_app")
+    op.execute("GRANT SELECT, UPDATE ON TABLE outbox_events TO usiar_dispatcher")
+
 
 def downgrade() -> None:
     for table, policies in {
