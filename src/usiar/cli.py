@@ -26,6 +26,9 @@ def build_parser() -> argparse.ArgumentParser:
     research.add_argument("--project", help="override project root from case JSON")
     research.add_argument("--db", default=".usiar/knowledge.sqlite3")
     research.add_argument("--include-source-context", action="store_true", help="allow bounded, redacted project excerpts to be sent to configured model roles")
+    research.add_argument("--verify-image", help="opt in to patch testing with a digest-pinned local Docker image")
+    research.add_argument("--test-argv-json", help='JSON argv array, e.g. ["pytest","-q"]; never interpreted by a shell')
+    research.add_argument("--verify-timeout", type=int, default=300)
     knowledge = sub.add_parser("knowledge", help="manage repair-pattern knowledge")
     ksub = knowledge.add_subparsers(dest="knowledge_command", required=True)
     add = ksub.add_parser("add")
@@ -65,7 +68,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "research":
             case = load_case(args.case)
-            report = ResearchEngine(KnowledgeStore(args.db)).research(case, args.project, args.include_source_context)
+            test_argv = json.loads(args.test_argv_json) if args.test_argv_json else None
+            report = ResearchEngine(KnowledgeStore(args.db)).research(
+                case, args.project, args.include_source_context,
+                args.verify_image, test_argv, args.verify_timeout,
+            )
             _print(report.to_dict())
             return 0 if report.status != "research_incomplete" else 2
         if args.command == "sandbox-run":
