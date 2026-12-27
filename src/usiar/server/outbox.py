@@ -21,6 +21,7 @@ from sqlalchemy.orm import sessionmaker
 from .config import Settings
 from .db import build_engine, build_session_factory
 from .models import OutboxEvent
+from .observability import OUTBOX_FAILED, OUTBOX_PUBLISHED
 
 logger = logging.getLogger("usiar.outbox")
 
@@ -57,16 +58,20 @@ def dispatch_once(factory: sessionmaker, redis_client: Redis, settings: Settings
                 event.attempts += 1
                 event.last_error = None
                 published += 1
+                OUTBOX_PUBLISHED.inc()
             except Exception as exc:
                 event.attempts += 1
                 event.last_error = type(exc).__name__
+                OUTBOX_FAILED.inc()
                 logger.exception("outbox_dispatch_failed", extra={"outbox_id": str(event.id)})
     return published
 
 
 def run_forever() -> None:
     from redis import Redis
+    from prometheus_client import start_http_server
     settings = Settings()
+    start_http_server(settings.dispatcher_metrics_port, addr="0.0.0.0")
     engine = build_engine(settings)
     factory = build_session_factory(engine)
     redis_client = Redis.from_url(settings.redis_url)
