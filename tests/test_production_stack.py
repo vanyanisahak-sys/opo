@@ -465,11 +465,11 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             environment="test",
             database_url=DATABASE_URL,
             redis_url=os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"),
-            object_store_endpoint="http://localhost:9000",
+            object_store_endpoint="http://localhost:9090",
             object_store_region="us-east-1",
             object_store_bucket="usiar-tests",
-            object_store_access_key=SecretStr("test-access"),
-            object_store_secret_key=SecretStr("test-secret"),
+            object_store_access_key=SecretStr("foo"),
+            object_store_secret_key=SecretStr("bar"),
             object_store_secure=False,
             api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
         )
@@ -515,8 +515,8 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             object_key = project.artifact_key
         from boto3 import client as boto3_client
         storage = boto3_client(
-            "s3", endpoint_url="http://localhost:9000", region_name="us-east-1",
-            aws_access_key_id="test-access", aws_secret_access_key="test-secret",
+            "s3", endpoint_url="http://localhost:9090", region_name="us-east-1",
+            aws_access_key_id="foo", aws_secret_access_key="bar",
         )
         stored = storage.head_object(Bucket="usiar-tests", Key=object_key)
         self.assertEqual(stored["Metadata"]["sha256"], project_data["artifact_sha256"])
