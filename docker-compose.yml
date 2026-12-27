@@ -1,0 +1,180 @@
+name: usiar
+
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-usiar}
+      POSTGRES_USER: ${POSTGRES_USER:-usiar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-usiar} -d ${POSTGRES_DB:-usiar}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+
+  minio:
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${OBJECT_STORE_ACCESS_KEY:?Set OBJECT_STORE_ACCESS_KEY in .env}
+      MINIO_ROOT_PASSWORD: ${OBJECT_STORE_SECRET_KEY:?Set OBJECT_STORE_SECRET_KEY in .env}
+    volumes:
+      - object-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${OBJECT_STORE_ACCESS_KEY:?Set OBJECT_STORE_ACCESS_KEY in .env}
+      MINIO_ROOT_PASSWORD: ${OBJECT_STORE_SECRET_KEY:?Set OBJECT_STORE_SECRET_KEY in .env}
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["mc alias set local http://minio:9000 \"$MINIO_ROOT_USER\" \"$MINIO_ROOT_PASSWORD\" && mc mb --ignore-existing local/usiar-artifacts && mc version enable local/usiar-artifacts"]
+    restart: "no"
+    networks: [data]
+
+  migrate:
+    build: .
+    image: usiar:local
+    command: ["alembic", "upgrade", "head"]
+    env_file: .env
+    environment:
+      USIAR_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-usiar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-usiar}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks: [data]
+
+  api:
+    build: .
+    image: usiar:local
+    command: ["python", "-m", "usiar.server"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      USIAR_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-usiar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-usiar}
+      USIAR_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      USIAR_OBJECT_STORE_ENDPOINT: http://minio:9000
+      USIAR_OBJECT_STORE_BUCKET: usiar-artifacts
+      USIAR_WORKSPACE_ROOT: /var/lib/usiar/workspaces
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - workspaces:/var/lib/usiar/workspaces
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=3).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [edge, data]
+
+  worker:
+    image: usiar:local
+    command: ["python", "-m", "usiar.server.worker"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      USIAR_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-usiar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-usiar}
+      USIAR_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      USIAR_OBJECT_STORE_ENDPOINT: http://minio:9000
+      USIAR_OBJECT_STORE_BUCKET: usiar-artifacts
+      USIAR_WORKSPACE_ROOT: /var/lib/usiar/workspaces
+    volumes:
+      - workspaces:/var/lib/usiar/workspaces
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    networks: [data]
+
+  dispatcher:
+    image: usiar:local
+    command: ["python", "-m", "usiar.server.outbox"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      USIAR_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-usiar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-usiar}
+      USIAR_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks: [data]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.136.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./monitoring/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "127.0.0.1:4318:4318"
+    restart: unless-stopped
+    networks: [edge, observability]
+
+  prometheus:
+    image: prom/prometheus:v3.6.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+    networks: [observability]
+
+volumes:
+  postgres-data:
+  redis-data:
+  object-data:
+  workspaces:
+  prometheus-data:
+
+networks:
+  edge:
+  data:
+    internal: true
+  observability:
