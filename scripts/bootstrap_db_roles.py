@@ -80,7 +80,7 @@ def main() -> int:
                 ),
                 "outbox_events": (
                     "GRANT INSERT ON TABLE outbox_events TO " + app_user,
-                    "GRANT SELECT (created_at) ON TABLE outbox_events TO " + app_user,
+                    "GRANT SELECT (tenant_id, created_at) ON TABLE outbox_events TO " + app_user,
                     "GRANT SELECT, UPDATE ON TABLE outbox_events TO " + dispatcher_user,
                 ),
             }
