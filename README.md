@@ -71,7 +71,7 @@ python -m unittest discover -s tests -v
 python -m compileall -q src tests
 ```
 
-See `docs/ARCHITECTURE.md`, `docs/OPEN_SOURCE_STACK.md`, `docs/SECURITY.md`, and `docs/ROADMAP.md`. The open-source stack document distinguishes implemented integration points from planned upstream adapters.
+See `docs/ARCHITECTURE.md`, `docs/OPEN_SOURCE_STACK.md`, `docs/SECURITY.md`, `docs/ROADMAP.md`, and the [optional Codex pull-request review](docs/CODEX_REVIEW.md). The open-source stack document distinguishes implemented integration points from planned upstream adapters.
 
 ## Security boundaries and non-goals
 
