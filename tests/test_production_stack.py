@@ -384,40 +384,43 @@ class PostgresTenantIsolationTests(unittest.TestCase):
                 ["research:write", "research:read"],
             )
 
+        job_id = None
         app = create_app(settings)
-        with TestClient(app) as client:
-            headers = {"Authorization": f"Bearer {raw_key}"}
-            submitted = client.post(
-                "/v1/research-jobs",
-                headers=headers,
-                json={"case": {"title": "Cancel queued job"}},
-            )
-            self.assertEqual(submitted.status_code, 202, submitted.text)
-            job_id = uuid.UUID(submitted.json()["id"])
-            self.assertEqual(submitted.json()["checkpoint"]["stage"], "queued")
-            cancelled = client.post(f"/v1/research-jobs/{job_id}/cancel", headers=headers)
-            self.assertEqual(cancelled.status_code, 200, cancelled.text)
-            self.assertEqual(cancelled.json()["status"], "cancelled")
-            self.assertEqual(cancelled.json()["checkpoint"]["stage"], "cancelled")
-            fetched = client.get(f"/v1/research-jobs/{job_id}", headers=headers)
-            self.assertEqual(fetched.status_code, 200, fetched.text)
-            self.assertEqual(fetched.json()["status"], "cancelled")
-            self.assertEqual(fetched.json()["checkpoint"]["progress_percent"], 100)
+        try:
+            with TestClient(app) as client:
+                headers = {"Authorization": f"Bearer {raw_key}"}
+                submitted = client.post(
+                    "/v1/research-jobs",
+                    headers=headers,
+                    json={"case": {"title": "Cancel queued job"}},
+                )
+                self.assertEqual(submitted.status_code, 202, submitted.text)
+                job_id = uuid.UUID(submitted.json()["id"])
+                self.assertEqual(submitted.json()["checkpoint"]["stage"], "queued")
+                cancelled = client.post(f"/v1/research-jobs/{job_id}/cancel", headers=headers)
+                self.assertEqual(cancelled.status_code, 200, cancelled.text)
+                self.assertEqual(cancelled.json()["status"], "cancelled")
+                self.assertEqual(cancelled.json()["checkpoint"]["stage"], "cancelled")
+                fetched = client.get(f"/v1/research-jobs/{job_id}", headers=headers)
+                self.assertEqual(fetched.status_code, 200, fetched.text)
+                self.assertEqual(fetched.json()["status"], "cancelled")
+                self.assertEqual(fetched.json()["checkpoint"]["progress_percent"], 100)
 
-        with self.factory.begin() as session:
-            set_tenant_context(session, tenant.id)
-            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_id))
-            self.assertEqual(job.status, "cancelled")
-            self.assertFalse(job.cancel_requested)
-
-        # Keep this deliberately cancelled job from being consumed by a later
-        # integration test's shared outbox dispatcher.
-        with self.dispatcher_factory.begin() as session:
-            session.execute(
-                update(OutboxEvent)
-                .where(OutboxEvent.aggregate_id == job_id)
-                .values(published_at=func.now())
-            )
+            with self.factory.begin() as session:
+                set_tenant_context(session, tenant.id)
+                job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_id))
+                self.assertEqual(job.status, "cancelled")
+                self.assertFalse(job.cancel_requested)
+        finally:
+            # Prevent this cancelled job's outbox record from leaking into the
+            # next integration test, even when an assertion above fails.
+            if job_id is not None:
+                with self.dispatcher_factory.begin() as session:
+                    session.execute(
+                        update(OutboxEvent)
+                        .where(OutboxEvent.aggregate_id == job_id)
+                        .values(published_at=func.now())
+                    )
 
 
     def test_research_submission_is_idempotent_and_tenant_scoped(self):
