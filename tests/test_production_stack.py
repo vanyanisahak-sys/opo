@@ -204,6 +204,23 @@ class PostgresTenantIsolationTests(unittest.TestCase):
         with self.factory.begin() as session:
             set_tenant_context(session, tenant_a.id)
             self.assertEqual(session.scalar(select(ResearchJob).where(ResearchJob.id == uuid.UUID(first["id"]))).status, "queued")
+        from redis import Redis
+        from rq import Queue
+        from usiar.server.outbox import dispatch_once
+        redis_client = Redis.from_url(os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"))
+        queue = Queue("usiar:research", connection=redis_client)
+        try:
+            published = dispatch_once(self.dispatcher_factory, redis_client, settings)
+            self.assertEqual(published, 1)
+            queued = queue.fetch_job("usiar-" + first["id"])
+            self.assertIsNotNone(queued)
+            self.assertEqual(queued.func_name, "usiar.server.worker.process_research_job")
+            self.assertEqual(queued.args[0], first["id"])
+            self.assertEqual(queued.args[1], str(tenant_a.id))
+            self.assertEqual(dispatch_once(self.dispatcher_factory, redis_client, settings), 0)
+        finally:
+            queue.empty()
+            redis_client.close()
         with self.dispatcher_factory() as session:
             self.assertEqual(len(session.scalars(select(OutboxEvent).where(OutboxEvent.aggregate_id == uuid.UUID(first["id"]))).all()), 1)
 
