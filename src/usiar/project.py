@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+from collections import Counter
 from pathlib import Path
 from typing import Iterable
 
@@ -118,27 +120,28 @@ def profile_project(root: str | Path) -> ProjectProfile:
 
 # Text/source context is opt-in at the research-engine boundary. These limits
 # bound prompt exposure and prevent a single repository from dominating a run.
-import re
-from collections import Counter
-
 CONTEXT_EXTENSIONS = set(EXTENSIONS) | {
     ".md", ".rst", ".txt", ".json", ".toml", ".ini", ".cfg", ".xml",
     ".properties", ".gradle", ".proto", ".graphql", ".gql", ".html", ".css",
 }
-SECRET_ASSIGNMENT = re.compile(
-    r'''(?i)(\b(?:[A-Z0-9_]*(?:API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*)\b\s*[:=]\s*)(["'])(.*?)(\2)'''
+SECRET_QUOTED_ASSIGNMENT = re.compile(
+    r'''(?i)(["']?[A-Z0-9_]*(?:API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*["']?\s*[:=]\s*)(["'])(.*?)(\2)'''
+)
+SECRET_BARE_ASSIGNMENT = re.compile(
+    r"(?i)(\b[A-Z0-9_]*(?:API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*\b\s*[:=]\s*)([A-Za-z0-9._~+/=-]{12,})"
 )
 BEARER_SECRET = re.compile(r"(?i)(\bBearer\s+)[A-Za-z0-9._~+/=-]{20,}")
 GITHUB_TOKEN = re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")
 AWS_ACCESS_KEY = re.compile(r"\bAKIA[0-9A-Z]{16}\b")
 PRIVATE_KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S)
-TOKEN_WORDS = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
+TOKEN_WORDS = re.compile(r"[A-Za-z][A-Za-z0-9]{2,}")
 
 
 def redact_secrets(text: str) -> str:
     """Best-effort redaction for common literals; not a replacement for secret scanning."""
     text = PRIVATE_KEY_BLOCK.sub("[REDACTED_PRIVATE_KEY]", text)
-    text = SECRET_ASSIGNMENT.sub(lambda m: f"{m.group(1)}{m.group(2)}[REDACTED]{m.group(4)}", text)
+    text = SECRET_QUOTED_ASSIGNMENT.sub(lambda m: f"{m.group(1)}{m.group(2)}[REDACTED]{m.group(4)}", text)
+    text = SECRET_BARE_ASSIGNMENT.sub(r"\1[REDACTED]", text)
     text = BEARER_SECRET.sub(r"\1[REDACTED]", text)
     text = GITHUB_TOKEN.sub("[REDACTED_GITHUB_TOKEN]", text)
     return AWS_ACCESS_KEY.sub("[REDACTED_AWS_ACCESS_KEY]", text)
@@ -159,6 +162,8 @@ def collect_relevant_context(
     explicitly approved sending the selected context to its configured model.
     It is a retrieval aid, not a complete semantic index.
     """
+    if min(max_files, max_file_bytes, max_total_bytes, scan_limit) <= 0:
+        raise ValueError("context limits must be positive integers")
     base = Path(root).expanduser().resolve(strict=True)
     if not base.is_dir():
         raise ValueError(f"project root is not a directory: {base}")
@@ -194,6 +199,8 @@ def collect_relevant_context(
         score += sum(min(count, 5) for term, count in query_counts.items() if term in content_counts)
         if path.name.lower() in {"readme.md", "architecture.md", "pyproject.toml", "package.json", "cargo.toml", "go.mod"}:
             score += 0.5
+        if query_counts and score <= 0:
+            continue
         content = redact_secrets(content)
         candidates.append((score, rel, content, truncated))
     candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
