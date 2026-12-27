@@ -21,6 +21,18 @@ def upgrade() -> None:
 
     # The runtime application role is NOSUPERUSER, NOBYPASSRLS and does not
     # own these tables. FORCE makes the policy apply to the table owner too.
+    # The operator is a separate non-BYPASSRLS role, limited by SQL grants
+    # to tenant and API-key provisioning. These policies do not expose data
+    # to the regular API or worker roles.
+    op.execute(
+        "CREATE POLICY operator_tenant_read ON tenants "
+        "FOR SELECT TO usiar_operator USING (true)"
+    )
+    op.execute(
+        "CREATE POLICY operator_tenant_insert ON tenants "
+        "FOR INSERT TO usiar_operator WITH CHECK (true)"
+    )
+
     for table in ("tenants", "projects", "research_jobs", "audit_events", "knowledge_patterns", "runtime_events"):
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
