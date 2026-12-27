@@ -42,7 +42,7 @@ jobs:
         run: |
           # Codex instructions are loaded automatically by some CLI versions.
           # Exclude them so PR-controlled AGENTS files cannot override this workflow prompt.
-          find . -type f \\( -name 'AGENTS.md' -o -name 'AGENTS.override.md' \\) -not -path './.git/*' -print -delete
+          find . -type f \( -name 'AGENTS.md' -o -name 'AGENTS.override.md' \) -not -path './.git/*' -print -delete
 
       # Codex gets only a read-only checkout and no GitHub write token.
       # Keep this as the final step: the action deliberately drops sudo on the
