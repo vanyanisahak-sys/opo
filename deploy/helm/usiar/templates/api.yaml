@@ -54,7 +54,7 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secretName }}
                   key: USIAR_DATABASE_URL
-            {{- include "usiar.commonRuntimeEnv" . | nindent 12 }}
+            {{- include "usiar.apiEnv" . | nindent 12 }}
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           startupProbe:
