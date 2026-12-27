@@ -237,7 +237,7 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             self.assertEqual(identity[0], "usiar_app")
             self.assertEqual(identity[1], str(tenant.id))
             self.assertEqual(identity[2], str(tenant.id))
-            event = OutboxEvent(topic="test.rls", aggregate_id=uuid.uuid4(), payload=payload)
+            event = OutboxEvent(tenant_id=tenant.id, topic="test.rls", aggregate_id=uuid.uuid4(), payload=payload)
             session.add(event)
             session.flush()
             self.assertIsNotNone(event.id)
