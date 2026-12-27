@@ -53,16 +53,36 @@ helm upgrade --install usiar deploy/helm/usiar \
 
 On install/upgrade the ordered Helm hooks:
 
-1. Create or reconcile usiar_app and usiar_dispatcher non-superuser, non-BYPASSRLS database roles.
+1. Create or reconcile usiar_app, usiar_dispatcher and usiar_operator non-superuser, non-BYPASSRLS database roles.
 2. Apply Alembic migrations using the schema-owner DSN.
-3. Reapply least-privilege object/column grants.
+3. Reapply least-privilege object/column grants, including tenant-scoped outbox metadata access for INSERT ... RETURNING.
 4. Only then create/update API, worker and dispatcher Deployments.
+
+The optional operator Job is disabled by default. Enable it only for a deliberate one-off administrative action, and provide an explicit command in Helm values. Prefer running key issuance from a secured operator terminal: the plaintext API key is emitted once by the CLI and must not be retained in Kubernetes logs.
 
 Hook Jobs run as short-lived non-root containers with read-only roots and are removed after successful completion. Failed hooks remain available for diagnosis and block the release.
 
 ## Container image identity
 
 For production, set `image.digest` to the SHA-256 OCI index digest of the image that passed the release workflow. The chart renders `repository@sha256:...` whenever `image.digest` is non-empty; the mutable tag is used only for development/test. The versioned chart package is built after the image has been scanned, attested and signed, and the release job writes that exact digest into the packaged `values.yaml`. Verify the image signature and provenance before upgrading a cluster.
+
+## Prometheus monitoring
+
+Enable the Prometheus Operator resources when the CRDs are installed in the target cluster:
+
+~~~yaml
+observability:
+  serviceMonitor:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+  prometheusRule:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+~~~
+
+The API ServiceMonitor uses the USIAR_METRICS_TOKEN key from the application Secret as a Bearer credential. Worker and dispatcher metrics are exposed only inside the cluster and are restricted by NetworkPolicy. The PrometheusRule template provisions alerts for API 5xx rate/latency, worker failures/duration, and outbox dispatch failures. Make sure the Prometheus Operator's serviceMonitorSelector and ruleSelector match the labels you configure.
 
 ## NetworkPolicy
 
