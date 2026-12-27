@@ -365,6 +365,37 @@ class PostgresTenantIsolationTests(unittest.TestCase):
         with self.dispatcher_factory() as session:
             self.assertEqual(len(session.scalars(select(OutboxEvent).where(OutboxEvent.aggregate_id == uuid.UUID(first["id"]))).all()), 1)
 
+    def test_dispatcher_rejects_outbox_payload_tenant_mismatch(self):
+        tenant_a = self._tenant("outbox-payload-a-" + uuid.uuid4().hex[:8])
+        tenant_b = self._tenant("outbox-payload-b-" + uuid.uuid4().hex[:8])
+        aggregate_id = uuid.uuid4()
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant_a.id)
+            event = OutboxEvent(
+                tenant_id=tenant_a.id,
+                topic="research.requested",
+                aggregate_id=aggregate_id,
+                payload={"job_id": str(aggregate_id), "tenant_id": str(tenant_b.id)},
+            )
+            session.add(event)
+        from redis import Redis
+        from rq import Queue
+        from usiar.server.outbox import dispatch_once
+        redis_client = Redis.from_url(os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"))
+        queue = Queue("usiar:research", connection=redis_client)
+        job_id = "usiar-" + str(aggregate_id)
+        try:
+            self.assertEqual(dispatch_once(self.dispatcher_factory, redis_client, Settings()), 0)
+            self.assertIsNone(queue.fetch_job(job_id))
+        finally:
+            queue.empty()
+            redis_client.close()
+        with self.dispatcher_factory() as session:
+            event = session.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id == aggregate_id))
+            self.assertIsNone(event.published_at)
+            self.assertEqual(event.last_error, "ValueError")
+
+
 
 if __name__ == "__main__":
     unittest.main()
