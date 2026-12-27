@@ -267,6 +267,20 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             self.assertEqual(queued.args[0], first["id"])
             self.assertEqual(queued.args[1], str(tenant_a.id))
             self.assertEqual(dispatch_once(self.dispatcher_factory, redis_client, settings), 0)
+            from rq import SimpleWorker
+            from unittest.mock import patch as env_patch
+            with env_patch.dict(os.environ, {
+                "USIAR_DATABASE_URL": DATABASE_URL,
+                "USIAR_REDIS_URL": os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"),
+                "USIAR_ENVIRONMENT": "test",
+            }):
+                worker = SimpleWorker([queue], connection=redis_client)
+                worker.work(burst=True, logging_level="WARNING")
+            with self.factory.begin() as session:
+                set_tenant_context(session, tenant_a.id)
+                completed = session.scalar(select(ResearchJob).where(ResearchJob.id == uuid.UUID(first["id"])))
+                self.assertEqual(completed.status, "completed")
+                self.assertEqual(completed.result["status"], "needs_model_or_more_evidence")
         finally:
             queue.empty()
             redis_client.close()
