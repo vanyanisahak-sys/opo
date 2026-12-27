@@ -10,6 +10,7 @@
 - [x] Preflight-validated unified patch application to a disposable copy before explicit test execution.
 - [x] Optional research-to-patch verification when the user supplies a digest-pinned image and explicit test argv.
 - [x] Automatically persist generated repair patterns as proposed knowledge with case and patch provenance.
+- [x] Import SARIF 2.1.0 findings from existing analysis tools within a selected project.
 - [x] Local loopback-first HTTP API and trusted Python entry-point extension groups.
 - [x] Unit tests and CI workflow.
 
