@@ -43,7 +43,7 @@ def create_tenant(session: Session, name: str, slug: str) -> Tenant:
 ALLOWED_SCOPES = frozenset({
     "projects:read", "projects:write",
     "research:read", "research:write",
-    "knowledge:read", "knowledge:review",
+    "knowledge:read", "knowledge:review", "telemetry:write",
     "keys:manage",
 })
 
