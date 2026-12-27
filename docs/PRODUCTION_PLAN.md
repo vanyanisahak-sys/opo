@@ -14,7 +14,7 @@ The main branch includes a working research engine and a multi-tenant service fo
 - CI matrix on Python 3.11–3.13, PostgreSQL integration tests, Compose configuration checks and Helm lint/render.
 - Signed multi-platform container workflow with Trivy, SBOM and provenance.
 
-The current mainline baseline has passed the repository CI and container build/scan/sign workflow. New hardening work is being validated separately before integration.
+The current mainline baseline has passed the repository CI and container build/scan/sign workflow. This workstream branch adds the hardening items checked above; its latest CI run must pass before the branch is merged. The version-tag release and live environment qualification remain external acceptance steps.
 
 ## Workstream A — security and tenant isolation (P0)
 
@@ -23,13 +23,13 @@ The current mainline baseline has passed the repository CI and container build/s
 - [x] Keep separate non-superuser, non-BYPASSRLS migration, API, dispatcher and operator database roles.
 - [x] Enforce RLS on tenant-owned application tables and restrict outbox payload access.
 - [x] Require authenticated TLS Redis URLs for production.
-- [ ] Reject Redis URLs that explicitly disable certificate or hostname verification.
-- [ ] Parse PostgreSQL connection parameters and require exactly one sslmode=verify-full; reject duplicate/downgraded SSL parameters.
-- [ ] Dispatch jobs using the outbox_events.tenant_id column, not a tenant ID copied from JSON.
-- [ ] Quarantine permanent outbox validation failures so a malformed event is not selected forever.
-- [ ] Add regression tests for tenant/payload mismatch, permanent outbox quarantine and retry behavior.
-- [ ] Verify metrics scrape authentication in the ServiceMonitor and alert configuration.
-- [ ] Keep hosted patch verification disabled until a remote isolated sandbox exists; reject unsupported requests rather than returning misleading results.
+- [x] Reject Redis URLs that explicitly disable certificate or hostname verification.
+- [x] Parse PostgreSQL connection parameters and require exactly one sslmode=verify-full; reject duplicate/downgraded SSL parameters.
+- [x] Dispatch jobs using the outbox_events.tenant_id column, not a tenant ID copied from JSON.
+- [x] Quarantine permanent outbox validation failures so a malformed event is not selected forever.
+- [x] Add regression tests for tenant/payload mismatch, permanent outbox quarantine and retry behavior.
+- [x] Verify metrics scrape authentication in the ServiceMonitor and alert configuration.
+- [x] Keep hosted patch verification disabled until a remote isolated sandbox exists; reject unsupported requests rather than returning misleading results.
 
 ### Acceptance
 
@@ -45,12 +45,12 @@ The current mainline baseline has passed the repository CI and container build/s
 
 - [x] Build multi-platform OCI image and scan source/image with Trivy.
 - [x] Emit SBOM and build provenance; sign the exact OCI digest using Cosign keyless identity.
-- [ ] Verify Cosign signature and SLSA provenance before the versioned Helm chart is packaged/published.
-- [ ] Write the exact image digest from the build job into the packaged chart values.
-- [ ] Make Helm prefer repository@sha256:... when image.digest is populated and reject malformed digests.
-- [ ] Test digest rendering, invalid digest rejection and release-package generation in CI.
-- [ ] Publish a versioned OCI Helm chart from a signed version tag after all required jobs pass.
-- [ ] Record the chart version, image digest, signature identity, provenance and SBOM in release notes.
+- [x] Verify Cosign signature and SLSA provenance before the versioned Helm chart is packaged/published.
+- [x] Write the exact image digest from the build job into the packaged chart values.
+- [x] Make Helm prefer repository@sha256:... when image.digest is populated and reject malformed digests.
+- [x] Test digest rendering, invalid digest rejection and release-package generation in CI.
+- [ ] Exercise a version-tag release and verify the published chart in the target OCI registry.
+- [ ] Record the chart version, image digest, signature identity, provenance and SBOM in the first version-tag release notes.
 
 ### Acceptance
 
@@ -61,10 +61,10 @@ A versioned chart is published only after the exact image digest has passed sour
 ### Implement in repository
 
 - [x] Request IDs, structured logs, traces and Prometheus metrics for API, workers and dispatcher.
-- [ ] Configure ServiceMonitor API scrape with a bearer token stored in the Kubernetes Secret.
-- [ ] Add optional PrometheusRule alerts for API 5xx/p95 latency, worker failure/duration and outbox failures.
-- [ ] Maintain an incident runbook for API, worker, outbox, RLS, Redis, telemetry and artifact-store failures.
-- [ ] Document that alerts are only active when the Prometheus Operator CRDs and selectors are configured.
+- [x] Configure ServiceMonitor API scrape with a bearer token stored in the Kubernetes Secret.
+- [x] Add optional PrometheusRule alerts for API 5xx/p95 latency, worker failure/duration and outbox failures.
+- [x] Maintain an incident runbook for API, worker, outbox, RLS, Redis, telemetry and artifact-store failures.
+- [x] Document that alerts are only active when the Prometheus Operator CRDs and selectors are configured.
 
 ### Acceptance
 
@@ -76,8 +76,8 @@ Helm renders valid ServiceMonitor and PrometheusRule resources. The API metrics 
 
 - [x] Local CLI Docker sandbox uses a digest-pinned image, a disposable copy, no network, non-root UID, dropped capabilities, resource limits and timeout cleanup.
 - [x] Reject unsafe unified-diff paths and credential targets before applying a patch to a disposable copy.
-- [ ] Fail hosted API requests closed while no remote sandbox provider is configured.
-- [ ] Fail old queued jobs requesting unsupported sandbox execution rather than marking them as verified.
+- [x] Fail hosted API requests closed while no remote sandbox provider is configured.
+- [x] Fail old queued jobs requesting unsupported sandbox execution rather than marking them as verified.
 - [ ] Design and implement a separate remote sandbox service using disposable VM/microVM isolation (for example Firecracker, Kata Containers or a dedicated cloud sandbox), signed job envelopes, strict per-job resource/network policy, cancellation and verified cleanup.
 - [ ] Move model-proposed patch application into that isolated service; keep the control-plane worker unable to execute untrusted repository code.
 - [ ] Add hostile-fixture tests for process escape attempts, path traversal, resource exhaustion, timeout cleanup and orphaned workload reconciliation.
@@ -122,7 +122,7 @@ The research core is not yet a universal software-understanding system. The foll
 
 Each integration must have a reproducible adapter test, version/license metadata, source/evidence provenance and failure behavior. No model output is promoted to verified knowledge without independent passing verification.
 
-## External production prerequisites
+## Remaining production qualification after this branch\n\nThe code-side controls listed above are implemented on this branch. The remaining repository milestone is to pass the complete CI matrix on its final commit, merge the reviewed branch, create a version tag, and verify that the signed multi-arch image and digest-pinned Helm chart are published. Remote microVM execution and load/restore drills are still not implemented or qualified.\n\n## External production prerequisites
 
 These cannot be fabricated by repository changes. A production owner must provision and approve:
 
