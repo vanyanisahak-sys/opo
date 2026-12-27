@@ -23,7 +23,7 @@ from .config import Settings
 from .db import build_engine, build_session_factory, set_tenant_context
 from .knowledge import PostgresKnowledgeStore
 from .models import Project, ResearchJob, RuntimeEvent
-from .observability import JOBS_COMPLETED, WORKER_DURATION, configure_worker_tracing
+from .observability import JOBS_COMPLETED, WORKER_DURATION, configure_otel_logging, configure_worker_tracing
 from .storage import ArtifactStore
 
 logger = logging.getLogger("usiar.worker")
