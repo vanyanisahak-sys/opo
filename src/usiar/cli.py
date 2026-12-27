@@ -1,0 +1,91 @@
+"""Command line interface."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+from .engine import ResearchEngine, load_case
+from .knowledge import KnowledgeStore
+from .project import profile_project
+
+
+def _print(value: object) -> None:
+    print(json.dumps(value, ensure_ascii=False, indent=2, default=str))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="usiar", description="Evidence-first universal software problem research")
+    sub = parser.add_subparsers(dest="command", required=True)
+    profile = sub.add_parser("profile", help="profile a project without reading source contents")
+    profile.add_argument("path")
+    research = sub.add_parser("research", help="research a behavioral deviation case")
+    research.add_argument("case")
+    research.add_argument("--project", help="override project root from case JSON")
+    research.add_argument("--db", default=".usiar/knowledge.sqlite3")
+    knowledge = sub.add_parser("knowledge", help="manage repair-pattern knowledge")
+    ksub = knowledge.add_subparsers(dest="knowledge_command", required=True)
+    add = ksub.add_parser("add")
+    add.add_argument("pattern")
+    add.add_argument("--db", default=".usiar/knowledge.sqlite3")
+    search = ksub.add_parser("search")
+    search.add_argument("query", nargs="+")
+    search.add_argument("--db", default=".usiar/knowledge.sqlite3")
+    search.add_argument("--verified-only", action="store_true")
+    serve = sub.add_parser("serve", help="start the loopback-first HTTP API")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--db", default=".usiar/knowledge.sqlite3")
+    sandbox = sub.add_parser("sandbox-run", help="run an explicit argv command in a disposable Docker copy")
+    sandbox.add_argument("path")
+    sandbox.add_argument("--image", required=True, help="trusted, digest-pinned sandbox image")
+    sandbox.add_argument("--timeout", type=int, default=300)
+    sandbox.add_argument("--memory", default="2g")
+    sandbox.add_argument("--cpus", default="2")
+    sandbox.add_argument("argv", nargs=argparse.REMAINDER, help="command after --; never generated or executed automatically")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.command == "profile":
+            _print(asdict(profile_project(args.path)))
+            return 0
+        if args.command == "research":
+            case = load_case(args.case)
+            report = ResearchEngine(KnowledgeStore(args.db)).research(case, args.project)
+            _print(report.to_dict())
+            return 0 if report.status != "research_incomplete" else 2
+        if args.command == "sandbox-run":
+            from dataclasses import asdict as to_dict
+            from .sandbox import DockerSandbox
+            command = args.argv
+            if command and command[0] == "--":
+                command = command[1:]
+            if not command:
+                raise ValueError("provide a command after --")
+            result = DockerSandbox(args.image, args.timeout, args.memory, args.cpus).run(args.path, command)
+            _print(to_dict(result))
+            return 0 if result.status == "passed" else 3
+        if args.command == "serve":
+            from .api import serve
+            serve(args.host, args.port, args.db)
+            return 0
+        if args.command == "knowledge" and args.knowledge_command == "add":
+            record = json.loads(Path(args.pattern).read_text(encoding="utf-8"))
+            _print({"pattern_id": KnowledgeStore(args.db).add(record)})
+            return 0
+        if args.command == "knowledge" and args.knowledge_command == "search":
+            _print(KnowledgeStore(args.db).search(" ".join(args.query), include_proposed=not args.verified_only))
+            return 0
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"usiar error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
