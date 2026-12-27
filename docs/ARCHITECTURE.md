@@ -12,7 +12,7 @@ The long-term project model combines:
 2. **Behavioral/causal graph** — events, traces, state transitions, inputs, outputs, temporal relations, observed side effects and candidate causes.
 3. **Specification graph** — user-visible contracts, invariants, authorization rules, safety properties, performance objectives, compatibility requirements and operational constraints.
 
-The initial implementation profiles file and manifest structure only and exposes trusted entry-point plugin groups for detectors, indexers, retrievers, experiment runners and verifiers. It does not claim to have built semantic or causal graphs yet. Planned adapters include Tree-sitter/SCIP/Joern for structural facts and OpenTelemetry for runtime evidence.
+The initial implementation profiles file and manifest structure, offers an explicitly opt-in ranked and redacted source excerpt retriever, and exposes trusted entry-point plugin groups for detectors, indexers, retrievers, experiment runners and verifiers. It does not claim to have built semantic or causal graphs yet. Planned adapters include Tree-sitter/SCIP/Joern for structural facts and OpenTelemetry for runtime evidence.
 
 ## 3. Research pipeline
 
@@ -27,6 +27,8 @@ A repair pattern stores mechanism, violated invariant, problem, solution, precon
 The initial store uses SQLite FTS5 when present and lexical fallback otherwise. It is not semantic vector retrieval yet. The `KnowledgeStore` is a replaceable adapter boundary; future implementations can combine BM25, embeddings, source-code structural similarity, graph matching, and verified outcome statistics.
 
 ## 5. Model integration
+
+Source contents are omitted from prompts by default. The CLI or API caller must explicitly opt in to bounded source excerpts; redaction is best-effort and does not replace a secret scanner.
 
 Each research role can use its own OpenAI-compatible chat-completions endpoint and model. The gateway is disabled by default, has bounded response size/time, treats outputs as JSON-only suggestions and never executes commands. Providers with non-compatible APIs need adapters. API keys are read from environment variables only.
 
