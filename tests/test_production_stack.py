@@ -330,6 +330,44 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             session.rollback()
 
 
+
+    def test_worker_checkpoints_persist_heartbeat_and_observe_tenant_cancellation(self):
+        from usiar.server.worker import (
+            _check_job_cancelled,
+            _persist_job_checkpoint,
+        )
+        from usiar.engine import ResearchCancelled
+
+        tenant = self._tenant("checkpoint-" + uuid.uuid4().hex[:8])
+        job_id = uuid.uuid4()
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant.id)
+            session.add(ResearchJob(
+                id=job_id,
+                tenant_id=tenant.id,
+                status="running",
+                payload={"case": {"title": "checkpoint test"}},
+            ))
+
+        _persist_job_checkpoint(self.factory, tenant.id, job_id, "discovery")
+        self.assertFalse(_check_job_cancelled(self.factory, tenant.id, job_id))
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant.id)
+            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_id))
+            self.assertEqual(job.checkpoint["stage"], "discovery")
+            self.assertEqual(job.checkpoint["progress_percent"], 30)
+            self.assertIsNotNone(job.heartbeat_at)
+
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant.id)
+            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_id).with_for_update())
+            job.cancel_requested = True
+
+        self.assertTrue(_check_job_cancelled(self.factory, tenant.id, job_id))
+        with self.assertRaises(ResearchCancelled):
+            _persist_job_checkpoint(self.factory, tenant.id, job_id, "skeptical_review")
+
+
     def test_queued_job_cancellation_is_terminal_and_progress_visible(self):
         from sqlalchemy import func, update
 
