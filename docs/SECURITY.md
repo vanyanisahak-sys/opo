@@ -17,6 +17,7 @@
 - Local HTTP API binds to loopback by default, requires a bearer token for non-loopback binding, and caps request bodies.
 - Patch verification validates target paths, blocks credential paths, binary patches and mode/symlink changes, then runs `git apply --check` before applying only inside a disposable copy.
 - The Docker runner is opt-in, requires a digest-pinned image, uses a disposable copy, excludes symlinks and common secret files, disables network, runs as an unprivileged UID, drops Linux capabilities, sets resource limits, mounts a temporary writable workspace, and never mounts the Docker socket.
+- PostgreSQL uses forced row-level security for tenant data. The API role can append outbox events only for the active tenant; its `SELECT` policy exposes only `tenant_id` and `created_at` for that tenant so ORM `INSERT ... RETURNING` works. Event payloads remain unreadable to the API role, while a separate dispatcher role publishes queue events.
 
 ## Important limitations
 
