@@ -40,20 +40,37 @@ def configure_logging(level: str = "INFO") -> None:
     )
 
 
-def configure_tracing(app, engine, service_name: str, endpoint: str) -> None:
+def configure_trace_provider(service_name: str, endpoint: str):
     from opentelemetry import trace
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-    from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
     provider = TracerProvider(resource=Resource.create({"service.name": service_name}))
-    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{endpoint.rstrip('/')}/v1/traces")))
+    provider.add_span_processor(BatchSpanProcessor(
+        OTLPSpanExporter(endpoint=f"{endpoint.rstrip('/')}/v1/traces")
+    ))
     trace.set_tracer_provider(provider)
+    return provider
+
+
+def configure_worker_tracing(service_name: str, endpoint: str):
+    from opentelemetry import trace
+    from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+
+    provider = configure_trace_provider(service_name, endpoint)
+    SQLAlchemyInstrumentor().instrument(tracer_provider=provider)
+    return trace.get_tracer(service_name)
+
+
+def configure_tracing(app, engine, service_name: str, endpoint: str) -> None:
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+
+    provider = configure_trace_provider(service_name, endpoint)
     FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
-    SQLAlchemyInstrumentor().instrument(engine=engine)
+    SQLAlchemyInstrumentor().instrument(engine=engine, tracer_provider=provider)
 
 
 def request_id() -> str:
