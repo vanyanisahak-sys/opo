@@ -1,0 +1,44 @@
+{{- if .Values.api.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "usiar.fullname" . }}-api
+  labels:
+    {{- include "usiar.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.api.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "usiar.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: api
+{{- end }}
+---
+{{- if .Values.worker.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "usiar.fullname" . }}-worker
+  labels:
+    {{- include "usiar.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.worker.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "usiar.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+{{- end }}
+---
+{{- if .Values.dispatcher.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "usiar.fullname" . }}-dispatcher
+  labels:
+    {{- include "usiar.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.dispatcher.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "usiar.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: dispatcher
+{{- end }}
