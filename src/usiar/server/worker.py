@@ -151,7 +151,9 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
 
 
 def run_worker() -> None:
+    from prometheus_client import start_http_server
     settings = Settings()
+    start_http_server(settings.worker_metrics_port, addr="0.0.0.0")
     redis_client = Redis.from_url(settings.redis_url)
     queue = Queue("usiar:research", connection=redis_client, default_timeout=settings.job_timeout_seconds)
     worker = Worker([queue], connection=redis_client)
