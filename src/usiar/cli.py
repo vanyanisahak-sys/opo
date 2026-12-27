@@ -46,6 +46,14 @@ def build_parser() -> argparse.ArgumentParser:
     sandbox.add_argument("--memory", default="2g")
     sandbox.add_argument("--cpus", default="2")
     sandbox.add_argument("argv", nargs=argparse.REMAINDER, help="command after --; never generated or executed automatically")
+    verify = sub.add_parser("verify-patch", help="apply a proposed diff only to a disposable copy and run tests")
+    verify.add_argument("path")
+    verify.add_argument("--patch-file", required=True)
+    verify.add_argument("--image", required=True, help="trusted, digest-pinned local Docker image")
+    verify.add_argument("--timeout", type=int, default=300)
+    verify.add_argument("--memory", default="2g")
+    verify.add_argument("--cpus", default="2")
+    verify.add_argument("argv", nargs=argparse.REMAINDER, help="test command after --")
     return parser
 
 
@@ -70,6 +78,18 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("provide a command after --")
             result = DockerSandbox(args.image, args.timeout, args.memory, args.cpus).run(args.path, command)
             _print(to_dict(result))
+            return 0 if result.status == "passed" else 3
+        if args.command == "verify-patch":
+            from .sandbox import DockerSandbox
+            command = args.argv[1:] if args.argv and args.argv[0] == "--" else args.argv
+            if not command:
+                raise ValueError("provide a test command after --")
+            patch_path = Path(args.patch_file)
+            if patch_path.stat().st_size > 1_000_000:
+                raise ValueError("patch file exceeds the 1 MB size limit")
+            patch_text = patch_path.read_text(encoding="utf-8")
+            result = DockerSandbox(args.image, args.timeout, args.memory, args.cpus).run(args.path, command, patch_text)
+            _print(asdict(result))
             return 0 if result.status == "passed" else 3
         if args.command == "serve":
             from .api import serve
