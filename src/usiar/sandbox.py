@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
+from .patching import apply_unified_patch
+
 
 @dataclass(slots=True)
 class SandboxResult:
@@ -22,6 +24,7 @@ class SandboxResult:
     duration_seconds: float
     command: list[str]
     note: str
+    patch_applied: bool = False
 
 
 class DockerSandbox:
@@ -40,12 +43,18 @@ class DockerSandbox:
         self.memory = memory
         self.cpus = cpus
 
-    def run(self, project_root: str | Path, command: Sequence[str]) -> SandboxResult:
+    def run(self, project_root: str | Path, command: Sequence[str], patch_text: str | None = None) -> SandboxResult:
         if isinstance(command, (str, bytes)) or not command or any(not isinstance(part, str) or "\x00" in part for part in command):
             raise ValueError("command must be a non-empty argv sequence")
+        if patch_text is not None:
+            try:
+                from .patching import validate_unified_patch
+                validate_unified_patch(patch_text)
+            except ValueError as exc:
+                return SandboxResult("patch_rejected", None, "", str(exc), 0.0, list(command), "Patch rejected before any test command was executed.")
         docker = shutil.which("docker")
         if not docker:
-            return SandboxResult("unavailable", None, "", "Docker executable not found", 0.0, list(command), "No local fallback is attempted.")
+            return SandboxResult("unavailable", None, "", "Docker executable not found", 0.0, list(command), "No local fallback is attempted; the original project remains unchanged.")
         source = Path(project_root).resolve(strict=True)
         if not source.is_dir():
             raise ValueError("project_root must be a directory")
@@ -70,6 +79,12 @@ class DockerSandbox:
                     except OSError:
                         pass
             workspace.chmod(0o777)
+            patched_files: list[str] = []
+            if patch_text is not None:
+                try:
+                    patched_files = apply_unified_patch(workspace, patch_text)
+                except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                    return SandboxResult("patch_rejected", None, "", type(exc).__name__, time.monotonic() - started, list(command), "Patch could not be applied to the disposable copy; no test command was run.")
             argv = [
                 docker, "run", "--rm", "--network=none", "--read-only", "--user=65532:65532", "--env=HOME=/tmp",
                 "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pull=never",
@@ -112,6 +127,8 @@ class DockerSandbox:
                 note = "Executed in disposable Docker container with networking disabled; host source was not modified."
                 if status == "timeout":
                     note = "Container command exceeded the time limit; Docker CLI was terminated. Inspect the Docker host for any orphaned workload before reusing it."
-                return SandboxResult(status, return_code, stdout, stderr, time.monotonic() - started, list(command), note)
+                if patched_files:
+                    note += f" Verified against disposable patch affecting {len(patched_files)} file(s)."
+                return SandboxResult(status, return_code, stdout, stderr, time.monotonic() - started, list(command), note, bool(patched_files))
             except OSError as exc:
                 return SandboxResult("error", None, "", type(exc).__name__, time.monotonic() - started, list(command), "Docker invocation failed.")
