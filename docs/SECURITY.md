@@ -1,0 +1,25 @@
+# Security model and non-goals
+
+## Trust boundaries
+
+- Repository files, logs, issue text, retrieved documents, and model responses are untrusted input.
+- Secrets and credentials must not be included in prompts, source control, or knowledge records.
+- LLM-generated shell commands are never executed by the core.
+- Candidate patches are suggestions only in this version; no automatic source-tree mutation exists.
+- Experiments require an explicitly configured isolated runner.
+
+## Current safeguards
+
+- Project profiling excludes common secret filenames, private key extensions, symlinks, large files, dependency trees, build products, credential directories, and hidden runtime/cache data.
+- SQLite records have explicit trust states; `verified` requires evidence and verification records.
+- Model output is size-limited, parsed as JSON, and not treated as executable instructions.
+- Local HTTP API binds to loopback by default, requires a bearer token for non-loopback binding, and caps request bodies.
+- The Docker runner is opt-in, requires a digest-pinned image, uses a disposable copy, excludes symlinks and common secret files, disables network, runs as an unprivileged UID, drops Linux capabilities, sets resource limits, mounts a temporary writable workspace, and never mounts the Docker socket.
+
+## Important limitations
+
+Installed plugins execute as trusted code in the USIAR process; there is no out-of-process plugin isolation. The profiler's filename exclusions are not a complete secret scanner. Users should run a dedicated secret scanner and review prompt payloads. Docker daemon access is privileged and container escapes are possible. Do not run hostile workloads on a valuable host without a hardened disposable VM or remote sandbox. Resource limits are not all portable across Docker hosts. The built-in HTTP service is not production-hardened, and no internet-facing deployment should rely on it alone.
+
+## Deployment requirements
+
+Before exposing an API: implement authentication and per-project authorization, TLS, rate limits, audit logging, request-size limits, secret redaction, tenant isolation, retention/deletion policy, signed artifacts, and explicit approval gates. Bind local services to loopback until these controls exist.
