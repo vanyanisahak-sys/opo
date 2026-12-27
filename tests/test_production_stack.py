@@ -329,6 +329,59 @@ class PostgresTenantIsolationTests(unittest.TestCase):
                 session.flush()
             session.rollback()
 
+
+    def test_queued_job_cancellation_is_terminal_and_progress_visible(self):
+        from sqlalchemy import func, update
+
+        settings = Settings(
+            environment="test",
+            database_url=DATABASE_URL,
+            redis_url=os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"),
+            api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
+        )
+        tenant = self._tenant("cancel-queued-" + uuid.uuid4().hex[:8])
+        with self.admin_factory.begin() as session:
+            _, raw_key = issue_api_key(
+                session, settings, tenant.id, "cancel-test",
+                ["research:write", "research:read"],
+            )
+
+        app = create_app(settings)
+        with TestClient(app) as client:
+            headers = {"Authorization": f"Bearer {raw_key}"}
+            submitted = client.post(
+                "/v1/research-jobs",
+                headers=headers,
+                json={"case": {"title": "Cancel queued job"}},
+            )
+            self.assertEqual(submitted.status_code, 202, submitted.text)
+            job_id = uuid.UUID(submitted.json()["id"])
+            self.assertEqual(submitted.json()["checkpoint"]["stage"], "queued")
+            cancelled = client.post(f"/v1/research-jobs/{job_id}/cancel", headers=headers)
+            self.assertEqual(cancelled.status_code, 200, cancelled.text)
+            self.assertEqual(cancelled.json()["status"], "cancelled")
+            self.assertEqual(cancelled.json()["checkpoint"]["stage"], "cancelled")
+            fetched = client.get(f"/v1/research-jobs/{job_id}", headers=headers)
+            self.assertEqual(fetched.status_code, 200, fetched.text)
+            self.assertEqual(fetched.json()["status"], "cancelled")
+            self.assertEqual(fetched.json()["checkpoint"]["progress_percent"], 100)
+
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant.id)
+            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_id))
+            self.assertEqual(job.status, "cancelled")
+            self.assertFalse(job.cancel_requested)
+
+        # Keep this deliberately cancelled job from being consumed by a later
+        # integration test's shared outbox dispatcher.
+        with self.dispatcher_factory.begin() as session:
+            session.execute(
+                update(OutboxEvent)
+                .where(OutboxEvent.aggregate_id == job_id)
+                .values(published_at=func.now())
+            )
+
+
     def test_research_submission_is_idempotent_and_tenant_scoped(self):
         settings = Settings(
             environment="test",
