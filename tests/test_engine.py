@@ -101,14 +101,18 @@ class ResearchEngineTests(unittest.TestCase):
             project.mkdir()
             patch_result = SandboxResult("passed", 0, "tests passed", "", 0.1, ["pytest", "-q"], "isolated", True)
             case = ProblemCase(title="test repair", project_root=str(project))
+            store = KnowledgeStore(Path(tmp) / "db.sqlite3")
             with patch("usiar.sandbox.DockerSandbox.run", return_value=patch_result) as run:
-                report = ResearchEngine(KnowledgeStore(Path(tmp) / "db.sqlite3"), gateway=CandidateGateway()).research(
+                report = ResearchEngine(store, gateway=CandidateGateway()).research(
                     case, verification_image="python:3.13-slim@sha256:" + "a" * 64,
                     verification_command=["pytest", "-q"],
                 )
             run.assert_called_once()
             self.assertEqual(report.verification_results[0]["status"], "passed")
             self.assertEqual(report.candidates[0]["status"], "tests_passed_in_isolated_copy_not_fully_verified")
+            self.assertEqual(len(report.learned_patterns), 1)
+            saved = store.search("test mechanism")
+            self.assertEqual(saved[0]["status"], "proposed")
 
     def test_verification_refuses_missing_test_argv(self):
         with tempfile.TemporaryDirectory() as tmp:
