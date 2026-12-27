@@ -67,7 +67,7 @@ def upgrade() -> None:
     op.execute("ALTER TABLE outbox_events FORCE ROW LEVEL SECURITY")
     op.execute(
         "CREATE POLICY application_outbox_insert ON outbox_events "
-        "FOR INSERT TO PUBLIC "
+        "FOR INSERT TO usiar_app "
         "WITH CHECK (tenant_id = NULLIF(current_setting('usiar.tenant_id', true), '')::uuid)"
     )
     op.execute(
