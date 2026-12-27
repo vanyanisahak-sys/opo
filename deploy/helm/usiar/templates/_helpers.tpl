@@ -39,3 +39,61 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "usiar.image" -}}
 {{- printf "%s:%s" .Values.image.repository .Values.image.tag -}}
 {{- end -}}
+
+{{- define "usiar.commonRuntimeEnv" }}
+- name: USIAR_API_KEY_PEPPER
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secretName }}
+      key: USIAR_API_KEY_PEPPER
+- name: USIAR_METRICS_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secretName }}
+      key: USIAR_METRICS_TOKEN
+- name: USIAR_REDIS_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secretName }}
+      key: USIAR_REDIS_URL
+- name: USIAR_OBJECT_STORE_ENDPOINT
+  value: {{ .Values.objectStore.endpoint | quote }}
+- name: USIAR_OBJECT_STORE_REGION
+  value: {{ .Values.objectStore.region | quote }}
+- name: USIAR_OBJECT_STORE_BUCKET
+  value: {{ .Values.objectStore.bucket | quote }}
+- name: USIAR_OBJECT_STORE_ACCESS_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secretName }}
+      key: USIAR_OBJECT_STORE_ACCESS_KEY
+- name: USIAR_OBJECT_STORE_SECRET_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secretName }}
+      key: USIAR_OBJECT_STORE_SECRET_KEY
+- name: USIAR_OBJECT_STORE_SECURE
+  value: "true"
+- name: USIAR_OBJECT_STORE_SERVER_SIDE_ENCRYPTION
+  value: {{ .Values.objectStore.serverSideEncryption | quote }}
+- name: USIAR_OTEL_ENABLED
+  value: "true"
+- name: USIAR_OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ .Values.observability.otlpEndpoint | quote }}
+- name: USIAR_LOG_LEVEL
+  value: INFO
+- name: USIAR_REQUEST_MAX_BYTES
+  value: "1000000"
+- name: USIAR_UPLOAD_MAX_BYTES
+  value: "104857600"
+- name: USIAR_ARCHIVE_MAX_FILES
+  value: "50000"
+- name: USIAR_ARCHIVE_MAX_UNPACKED_BYTES
+  value: "1073741824"
+- name: USIAR_JOB_TIMEOUT_SECONDS
+  value: "1800"
+- name: USIAR_JOB_MAX_RETRIES
+  value: "3"
+- name: USIAR_RATE_LIMIT_PER_MINUTE
+  value: "120"
+{{- end }}
