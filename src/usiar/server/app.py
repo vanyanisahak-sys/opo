@@ -423,14 +423,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # A client cannot select an arbitrary local path on the API host.
         if case.project_root:
             raise HTTPException(400, "project_root_not_accepted_upload_a_project_instead")
-        if body.verification_image is not None and body.verification_command is None:
-            raise HTTPException(422, "verification_command_required")
-        if body.verification_image is not None:
-            from ..sandbox import DockerSandbox
-            try:
-                DockerSandbox(body.verification_image, body.verification_timeout)
-            except ValueError as exc:
-                raise HTTPException(422, str(exc))
+        # The service worker runs in a hardened Kubernetes pod without a
+        # Docker socket or privileged host access. Local CLI sandboxing is
+        # supported, but production verification must use a separately
+        # deployed remote microVM runner. Never accept a request that would
+        # later be reported as verified without such a runner.
+        if body.verification_image is not None or body.verification_command is not None:
+            raise HTTPException(501, "remote_sandbox_runner_not_implemented")
         project = None
         if body.project_id is not None:
             project = session.scalar(select(Project).where(Project.id == body.project_id, Project.tenant_id == principal.tenant_id, Project.status == "ready"))
