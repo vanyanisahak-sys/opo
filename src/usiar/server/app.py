@@ -466,6 +466,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if existing is not None:
                 return JobResponse.model_validate(existing, from_attributes=True)
             raise HTTPException(409, "idempotency_conflict")
+        # Reassert and verify transaction-local tenant identity immediately before the outbox write.
+        set_tenant_context(session, principal.tenant_id)
+        rls_identity = session.execute(text(
+            "SELECT current_user, current_setting('usiar.tenant_id', true)"
+        )).one()
+        if rls_identity[1] != str(principal.tenant_id):
+            raise HTTPException(500, "tenant_context_not_active")
+        if rls_identity[0] != "usiar_app":
+            raise HTTPException(500, "unexpected_runtime_database_role")
         session.add(OutboxEvent(topic="research.requested", aggregate_id=job.id, payload={"job_id": str(job.id), "tenant_id": str(principal.tenant_id)}))
         record_event(session, principal.tenant_id, "research.submitted", "research_job", str(job.id), principal.key_id, {"project_id": str(project.id) if project else None})
         session.commit()
