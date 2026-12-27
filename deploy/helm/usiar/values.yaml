@@ -159,4 +159,7 @@ observability:
     enabled: false
     interval: 15s
     labels: {}
+  prometheusRule:
+    enabled: false
+    labels: {}
 
