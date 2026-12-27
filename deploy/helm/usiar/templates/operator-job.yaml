@@ -40,7 +40,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.operatorSecretName }}
-                  key: USIAR_MIGRATION_DATABASE_URL
+                  key: USIAR_OPERATOR_DATABASE_URL
             - name: USIAR_API_KEY_PEPPER
               valueFrom:
                 secretKeyRef:
