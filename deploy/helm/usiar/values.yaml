@@ -30,9 +30,6 @@ objectStore:
   bucket: usiar-artifacts
   serverSideEncryption: aws:kms
 
-observability:
-  otlpEndpoint: http://otel-collector.observability.svc.cluster.local:4318
-
 database:
   # Must use distinct users: migration owner, usiar_app runtime, usiar_dispatcher.
   # Runtime DATABASE_URL is read from secretName as USIAR_DATABASE_URL.
@@ -146,6 +143,7 @@ affinity: {}
 
 observability:
   enabled: true
+  otlpEndpoint: http://otel-collector.observability.svc.cluster.local:4318
   serviceMonitor:
     enabled: false
     interval: 15s
