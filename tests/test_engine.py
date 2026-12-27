@@ -155,5 +155,64 @@ class ResearchEngineTests(unittest.TestCase):
             self.assertIn("sql-pattern", retrieved_ids)
 
 
+    def test_cancellation_is_observed_between_research_stages(self):
+        from usiar.engine import ResearchCancelled
+
+        class FakeGateway:
+            def __init__(self):
+                self.calls = []
+
+            def configured_roles(self):
+                return ["explorer", "theorist", "skeptic", "synthesizer"]
+
+            def run_roles(self, prompts, payload):
+                self.calls.append(tuple(prompts))
+                return {
+                    role: {"hypotheses": [], "experiments": [], "knowledge_gaps": []}
+                    for role in prompts
+                }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gateway = FakeGateway()
+            progress = []
+            engine = ResearchEngine(KnowledgeStore(Path(tmp) / "db.sqlite3"), gateway=gateway)
+            case = ProblemCase(title="Cancellation boundary test")
+
+            with self.assertRaises(ResearchCancelled):
+                engine.research(
+                    case,
+                    cancel_check=lambda: bool(progress and progress[-1] == "discovery"),
+                    progress_callback=progress.append,
+                )
+
+            self.assertEqual(
+                progress,
+                ["profiling", "detectors", "retrieval", "discovery"],
+            )
+            # The explorer/theorist stage completed, but the skeptic stage
+            # was never started after cancellation became visible.
+            self.assertEqual(gateway.calls, [("explorer", "theorist")])
+
+    def test_progress_callback_records_all_stages_when_models_are_unconfigured(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {}, clear=True):
+            progress = []
+            case = ProblemCase(title="Progress boundary test")
+            report = ResearchEngine(KnowledgeStore(Path(tmp) / "db.sqlite3")).research(
+                case,
+                cancel_check=lambda: False,
+                progress_callback=progress.append,
+            )
+
+            self.assertEqual(report.status, "needs_model_or_more_evidence")
+            self.assertEqual(
+                progress,
+                [
+                    "profiling", "detectors", "retrieval", "discovery",
+                    "skeptical_review", "synthesis", "verification",
+                    "knowledge_persistence", "completed",
+                ],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
