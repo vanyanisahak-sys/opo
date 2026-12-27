@@ -5,20 +5,22 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from usiar.server.config import Settings
 from usiar.server.models import Base
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
-settings = Settings()
-config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
+database_url = __import__("os").environ.get("USIAR_MIGRATION_DATABASE_URL") or __import__("os").environ.get("USIAR_DATABASE_URL")
+if not database_url:
+    raise RuntimeError("USIAR_MIGRATION_DATABASE_URL is required for Alembic")
+database_url = database_url.replace("postgresql+psycopg://", "postgresql://", 1)
+config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=settings.database_url, target_metadata=target_metadata,
+        url=database_url, target_metadata=target_metadata,
         literal_binds=True, dialect_opts={"paramstyle": "named"},
         compare_type=True, compare_server_default=True,
     )
