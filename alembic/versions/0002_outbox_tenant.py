@@ -48,8 +48,14 @@ def upgrade() -> None:
             )
         op.alter_column("outbox_events", "tenant_id", nullable=False)
 
-    constraints = {item.get("name") for item in inspect(bind).get_foreign_keys("outbox_events")}
-    if "fk_outbox_events_tenant_id" not in constraints:
+    foreign_keys = inspect(bind).get_foreign_keys("outbox_events")
+    has_tenant_fk = any(
+        item.get("constrained_columns") == ["tenant_id"]
+        and item.get("referred_table") == "tenants"
+        and item.get("referred_columns") == ["id"]
+        for item in foreign_keys
+    )
+    if not has_tenant_fk:
         op.create_foreign_key(
             "fk_outbox_events_tenant_id",
             "outbox_events",
