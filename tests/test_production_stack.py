@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import io
+import os
+import tarfile
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+from pydantic import SecretStr, ValidationError
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from fastapi.testclient import TestClient
+
+from usiar.server.archive import ArchiveRejected, safe_extract_project
+from usiar.server.auth import authenticate_api_key, create_tenant, issue_api_key
+from usiar.server.config import Settings
+from usiar.server.db import set_tenant_context
+from usiar.server.models import Base, Project, ResearchJob, OutboxEvent
+from usiar.server.app import create_app
+
+
+class ArchiveBoundaryTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = Settings(environment="test")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _archive(self, name: str, data: bytes = b"payload", type: bytes | None = None) -> Path:
+        path = self.root / "source.tar.gz"
+        with tarfile.open(path, "w:gz") as archive:
+            item = tarfile.TarInfo(name)
+            item.size = len(data)
+            if type == b"symlink":
+                item.type = tarfile.SYMTYPE
+                item.linkname = "../../outside"
+                item.size = 0
+                archive.addfile(item)
+            else:
+                archive.addfile(item, io.BytesIO(data))
+        return path
+
+    def test_hidden_source_files_are_preserved_without_stripping_dot_prefix(self):
+        archive = self._archive(".gitignore", b"*.pyc\\n")
+        target = self.root / "extract"
+        safe_extract_project(archive, target, self.settings)
+        self.assertTrue((target / ".gitignore").is_file())
+        self.assertFalse((target / "gitignore").exists())
+
+    def test_credential_files_are_rejected(self):
+        for name in (".env", ".aws/credentials", "cert/private.key", ".ssh/id_ed25519"):
+            with self.subTest(name=name):
+                archive = self._archive(name)
+                with self.assertRaises(ArchiveRejected):
+                    safe_extract_project(archive, self.root / ("bad-" + str(abs(hash(name)))), self.settings)
+
+    def test_path_traversal_and_symlinks_are_rejected(self):
+        archive = self._archive("../outside.txt")
+        with self.assertRaises(ArchiveRejected):
+            safe_extract_project(archive, self.root / "traversal", self.settings)
+        symlink = self._archive("link", type=b"symlink")
+        with self.assertRaises(ArchiveRejected):
+            safe_extract_project(symlink, self.root / "symlink", self.settings)
+
+    def test_unpacked_size_limit_is_enforced(self):
+        settings = Settings(environment="test", archive_max_unpacked_bytes=4)
+        archive = self._archive("large.txt", b"12345")
+        with self.assertRaises(ArchiveRejected):
+            safe_extract_project(archive, self.root / "large", settings)
+
+
+class ProductionSettingsTests(unittest.TestCase):
+    def test_production_rejects_insecure_object_store(self):
+        with self.assertRaises(ValidationError):
+            Settings(
+                environment="production",
+                api_key_pepper=SecretStr("x" * 48),
+                object_store_access_key=SecretStr("prod-access"),
+                object_store_secret_key=SecretStr("prod-secret"),
+                object_store_secure=False,
+                object_store_server_side_encryption="AES256",
+            )
+
+    def test_production_rejects_short_api_pepper(self):
+        with self.assertRaises(ValidationError):
+            Settings(
+                environment="production",
+                api_key_pepper=SecretStr("too-short"),
+                object_store_access_key=SecretStr("prod-access"),
+                object_store_secret_key=SecretStr("prod-secret"),
+                object_store_secure=True,
+                object_store_server_side_encryption="AES256",
+            )
+
+
+DATABASE_URL = os.getenv("USIAR_TEST_DATABASE_URL")
+
+
+@unittest.skipUnless(DATABASE_URL, "USIAR_TEST_DATABASE_URL is required for PostgreSQL integration tests")
+class PostgresTenantIsolationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+        Base.metadata.create_all(cls.engine, checkfirst=True)
+        cls.factory = sessionmaker(cls.engine, expire_on_commit=False)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.engine.dispose()
+
+    def _tenant(self, slug: str):
+        with self.factory.begin() as session:
+            return create_tenant(session, "Test " + slug, slug)
+
+    def test_api_keys_are_hashed_and_tenant_bound(self):
+        settings = Settings(
+            environment="test",
+            api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
+        )
+        tenant = self._tenant("key-test-" + uuid.uuid4().hex[:8])
+        with self.factory.begin() as session:
+            key_record, raw_key = issue_api_key(session, settings, tenant.id, "ci-test", ["research:read"])
+            self.assertNotIn(raw_key.split(".")[1], key_record.secret_digest)
+            principal = authenticate_api_key(session, settings, raw_key)
+            self.assertIsNotNone(principal)
+            self.assertEqual(principal.tenant_id, tenant.id)
+            self.assertEqual(principal.scopes, frozenset({"research:read"}))
+            self.assertIsNone(authenticate_api_key(session, settings, raw_key + "wrong"))
+
+    def test_postgres_row_level_security_hides_other_tenant_projects(self):
+        tenant_a = self._tenant("rls-a-" + uuid.uuid4().hex[:8])
+        tenant_b = self._tenant("rls-b-" + uuid.uuid4().hex[:8])
+        project_id = uuid.uuid4()
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant_a.id)
+            session.add(Project(
+                id=project_id, tenant_id=tenant_a.id, name="private",
+                artifact_key=f"tenants/{tenant_a.id}/projects/{project_id}/source.tar.gz",
+                artifact_sha256="a" * 64, artifact_size=10, status="ready",
+            ))
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant_b.id)
+            self.assertIsNone(session.scalar(select(Project).where(Project.id == project_id)))
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant_a.id)
+            self.assertIsNotNone(session.scalar(select(Project).where(Project.id == project_id)))
+
+    def test_research_submission_is_idempotent_and_tenant_scoped(self):
+        settings = Settings(
+            environment="test",
+            database_url=DATABASE_URL,
+            redis_url=os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"),
+            object_store_endpoint="http://localhost:9000",
+            object_store_bucket="usiar-tests",
+            object_store_access_key=SecretStr("test-access"),
+            object_store_secret_key=SecretStr("test-secret"),
+            api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
+        )
+        tenant_a = self._tenant("api-a-" + uuid.uuid4().hex[:8])
+        tenant_b = self._tenant("api-b-" + uuid.uuid4().hex[:8])
+        with self.factory.begin() as session:
+            _, key_a = issue_api_key(session, settings, tenant_a.id, "tenant-a", ["research:write", "research:read"])
+            _, key_b = issue_api_key(session, settings, tenant_b.id, "tenant-b", ["research:read"])
+        app = create_app(settings)
+        with TestClient(app) as client:
+            headers = {"Authorization": f"Bearer {key_a}", "Idempotency-Key": "integration-case-0001"}
+            response = client.post("/v1/research-jobs", headers=headers, json={"case": {"title": "Unknown behavior"}})
+            self.assertEqual(response.status_code, 202, response.text)
+            first = response.json()
+            again = client.post("/v1/research-jobs", headers=headers, json={"case": {"title": "Unknown behavior"}})
+            self.assertEqual(again.status_code, 202, again.text)
+            self.assertEqual(again.json()["id"], first["id"])
+            forbidden = client.get(f"/v1/research-jobs/{first['id']}", headers={"Authorization": f"Bearer {key_b}"})
+            self.assertEqual(forbidden.status_code, 404)
+        with self.factory() as session:
+            self.assertEqual(session.scalar(select(ResearchJob).where(ResearchJob.id == uuid.UUID(first["id"]))).status, "queued")
+            self.assertEqual(len(session.scalars(select(OutboxEvent).where(OutboxEvent.aggregate_id == uuid.UUID(first["id"]))).all()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
