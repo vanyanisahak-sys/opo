@@ -21,7 +21,9 @@ At minimum, provide these keys:
 - USIAR_DATABASE_URL: runtime DSN for the usiar_app PostgreSQL role; require TLS and certificate verification.
 - USIAR_MIGRATION_DATABASE_URL: privileged schema-owner DSN used only by migration/bootstrap Jobs.
 - USIAR_DISPATCHER_DATABASE_URL: DSN for the usiar_dispatcher role.
-- USIAR_RUNTIME_DB_PASSWORD and USIAR_DISPATCHER_DB_PASSWORD: passwords used to bootstrap roles.
+- USIAR_OPERATOR_DATABASE_URL: DSN for the usiar_operator role; it has no BYPASSRLS and can only access tenant and API-key provisioning tables.
+- USIAR_OPERATOR_DB_PASSWORD: password used to create or reconcile the usiar_operator database role.
+- USIAR_RUNTIME_DB_PASSWORD, USIAR_DISPATCHER_DB_PASSWORD and USIAR_OPERATOR_DB_PASSWORD: passwords used to bootstrap restricted roles.
 - USIAR_REDIS_URL: authenticated Redis DSN with TLS for cross-zone production deployments.
 - USIAR_API_KEY_PEPPER: at least 32 random bytes, stable until all API keys have been reissued.
 - USIAR_OBJECT_STORE_ENDPOINT, USIAR_OBJECT_STORE_ACCESS_KEY, USIAR_OBJECT_STORE_SECRET_KEY, USIAR_OBJECT_STORE_SECURE=true, and USIAR_OBJECT_STORE_SERVER_SIDE_ENCRYPTION set to AES256 or aws:kms.
