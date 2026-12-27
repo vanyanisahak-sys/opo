@@ -366,7 +366,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         record_event(session, principal.tenant_id, "research.submitted", "research_job", str(job.id), principal.key_id, {"project_id": str(project.id) if project else None})
         session.commit()
         JOBS_SUBMITTED.inc()
-        session.refresh(job)
         return JobResponse.model_validate(job, from_attributes=True)
 
     @app.get("/v1/research-jobs/{job_id}", response_model=JobResponse)
@@ -400,7 +399,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             job.cancel_requested = True
         record_event(session, principal.tenant_id, "research.cancel_requested", "research_job", str(job.id), principal.key_id)
         session.commit()
-        session.refresh(job)
         return JobResponse.model_validate(job, from_attributes=True)
 
     @app.get("/v1/knowledge")
