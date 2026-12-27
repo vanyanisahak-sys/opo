@@ -26,6 +26,11 @@ def build_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
+def set_tenant_context(session: Session, tenant_id) -> None:
+    """Apply PostgreSQL RLS context for the remainder of the current transaction."""
+    session.execute(text("SELECT set_config('usiar.tenant_id', :tenant_id, true)"), {"tenant_id": str(tenant_id)})
+
+
 def check_database(engine: Engine) -> None:
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))
