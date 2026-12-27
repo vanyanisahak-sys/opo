@@ -31,14 +31,13 @@ class ArtifactStore:
     def put_file(self, key: str, fileobj: BinaryIO, size: int, sha256: str) -> None:
         if not key or key.startswith("/") or ".." in Path(key).parts:
             raise ValueError("artifact key is invalid")
-        self.client.upload_fileobj(
-            fileobj, self.settings.object_store_bucket, key,
-            ExtraArgs={
-                "ContentType": "application/gzip",
-                "Metadata": {"sha256": sha256, "size": str(size)},
-                "ServerSideEncryption": "AES256",
-            },
-        )
+        extra_args = {
+            "ContentType": "application/gzip",
+            "Metadata": {"sha256": sha256, "size": str(size)},
+        }
+        if self.settings.object_store_server_side_encryption:
+            extra_args["ServerSideEncryption"] = self.settings.object_store_server_side_encryption
+        self.client.upload_fileobj(fileobj, self.settings.object_store_bucket, key, ExtraArgs=extra_args)
 
     def download_file(self, key: str, target: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
