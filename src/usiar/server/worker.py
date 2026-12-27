@@ -1,0 +1,140 @@
+"""RQ worker that executes tenant-scoped research jobs from PostgreSQL."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import tempfile
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+from redis import Redis
+from rq import Queue, Worker, get_current_job
+from rq.retry import Retry
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..contracts import ProblemCase
+from ..engine import ResearchEngine
+from .audit import record_event
+from .config import Settings
+from .db import build_engine, build_session_factory
+from .knowledge import PostgresKnowledgeStore
+from .models import Project, ResearchJob
+from .observability import JOBS_COMPLETED, WORKER_DURATION
+from .storage import ArtifactStore
+
+logger = logging.getLogger("usiar.worker")
+
+
+def _load_project(settings: Settings, artifacts: ArtifactStore, project: Project, destination: Path) -> Path:
+    from .archive import safe_extract_project
+    with tempfile.TemporaryDirectory(prefix="usiar-artifact-") as tmp:
+        archive = Path(tmp) / "source.tar.gz"
+        artifacts.download_file(project.artifact_key, archive)
+        from .archive import calculate_sha256
+        if calculate_sha256(archive) != project.artifact_sha256:
+            raise RuntimeError("uploaded project artifact checksum mismatch")
+        safe_extract_project(archive, destination, settings)
+    return destination
+
+
+def process_research_job(job_id: str) -> dict[str, Any]:
+    settings = Settings()
+    engine = build_engine(settings)
+    factory = build_session_factory(engine)
+    artifacts = ArtifactStore(settings)
+    job_uuid = uuid.UUID(job_id)
+    started = time.monotonic()
+    current = get_current_job()
+    try:
+        with factory.begin() as session:
+            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid).with_for_update())
+            if job is None:
+                return {"status": "missing"}
+            if job.status == "cancelled" or job.cancel_requested:
+                job.status = "cancelled"
+                job.completed_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+                return {"status": "cancelled"}
+            if job.status == "completed":
+                return {"status": "completed"}
+            job.status = "running"
+            job.attempts += 1
+            job.started_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+            tenant_id = job.tenant_id
+            payload = dict(job.payload)
+            project_id = job.project_id
+            record_event(session, tenant_id, "research.started", "research_job", str(job.id))
+        with factory() as session:
+            project_root = None
+            if project_id:
+                project = session.scalar(select(Project).where(Project.id == project_id, Project.tenant_id == tenant_id, Project.status == "ready"))
+                if project is None:
+                    raise RuntimeError("project_not_found")
+                settings.workspace_root.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(prefix=f"job-{job_id}-", dir=settings.workspace_root) as workspace:
+                    project_root = _load_project(settings, artifacts, project, Path(workspace) / "source")
+                    case_data = dict(payload["case"])
+                    case_data["project_root"] = str(project_root)
+                    case = ProblemCase.from_dict(case_data)
+                    store = PostgresKnowledgeStore(session, tenant_id)
+                    report = ResearchEngine(store).research(
+                        case, project_root=str(project_root),
+                        include_source_context=bool(payload.get("include_source_context", False)),
+                        verification_image=payload.get("verification_image"),
+                        verification_command=payload.get("verification_command"),
+                        verification_timeout=int(payload.get("verification_timeout", 300)),
+                    )
+                    result = report.to_dict()
+            else:
+                case_data = dict(payload["case"])
+                case_data["project_root"] = None
+                case = ProblemCase.from_dict(case_data)
+                store = PostgresKnowledgeStore(session, tenant_id)
+                report = ResearchEngine(store).research(case)
+                result = report.to_dict()
+            session.commit()
+        with factory.begin() as session:
+            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid).with_for_update())
+            if job is None:
+                return {"status": "missing"}
+            if job.cancel_requested:
+                job.status = "cancelled"
+            else:
+                job.status = "completed"
+            job.result = result
+            job.error_code = None
+            job.completed_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+            record_event(session, tenant_id, "research.completed", "research_job", str(job.id), event_data={"report_status": result.get("status")})
+        JOBS_COMPLETED.labels("completed").inc()
+        return {"status": "completed", "report_status": result.get("status")}
+    except Exception as exc:
+        retrying = bool(current and getattr(current, "retries_left", 0) > 0)
+        with factory.begin() as session:
+            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid).with_for_update())
+            if job is not None:
+                job.status = "retrying" if retrying else "failed"
+                job.error_code = type(exc).__name__
+                if not retrying:
+                    job.completed_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+                record_event(session, job.tenant_id, "research.retrying" if retrying else "research.failed", "research_job", str(job.id), event_data={"error_code": type(exc).__name__})
+        JOBS_COMPLETED.labels("retrying" if retrying else "failed").inc()
+        logger.exception("research_job_failed", extra={"job_id": job_id, "error_code": type(exc).__name__})
+        raise
+    finally:
+        WORKER_DURATION.observe(time.monotonic() - started)
+        engine.dispose()
+
+
+def run_worker() -> None:
+    settings = Settings()
+    redis_client = Redis.from_url(settings.redis_url)
+    queue = Queue("usiar:research", connection=redis_client, default_timeout=settings.job_timeout_seconds)
+    worker = Worker([queue], connection=redis_client)
+    worker.work(with_scheduler=False, logging_level=settings.log_level.upper())
+
+
+if __name__ == "__main__":
+    run_worker()
