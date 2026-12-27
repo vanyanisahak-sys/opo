@@ -1,7 +1,7 @@
 name: Codex read-only review
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -10,7 +10,7 @@ permissions:
 jobs:
   codex-review:
     # Do not expose API credentials to fork-controlled pull requests.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -35,6 +35,14 @@ jobs:
           ref: refs/pull/${{ github.event.pull_request.number }}/merge
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Remove repository-controlled Codex instruction files
+        if: steps.credentials.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          # Codex instructions are loaded automatically by some CLI versions.
+          # Exclude them so PR-controlled AGENTS files cannot override this workflow prompt.
+          find . -type f \\( -name 'AGENTS.md' -o -name 'AGENTS.override.md' \\) -not -path './.git/*' -print -delete
 
       # Codex gets only a read-only checkout and no GitHub write token.
       # Keep this as the final step: the action deliberately drops sudo on the
