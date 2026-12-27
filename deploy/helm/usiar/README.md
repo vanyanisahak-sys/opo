@@ -68,6 +68,38 @@ On install/upgrade the ordered Helm hooks:
 
 Hook Jobs run as short-lived non-root containers with read-only roots and are removed after successful completion. Failed hooks remain available for diagnosis and block the release.
 
+## Container image identity
+
+For production, set `image.digest` to the exact SHA-256 OCI index digest produced by the signed container release workflow. When populated, Helm renders `repository@sha256:...` and ignores the mutable tag. The release workflow verifies the Cosign signature and SLSA provenance for the same digest before it packages and publishes the Helm chart.
+
+~~~bash
+helm upgrade --install usiar oci://ghcr.io/vanyanisahak-sys/charts/usiar \
+  --version 0.1.0 --namespace usiar-system --create-namespace \
+  --set secretName=usiar-app-secrets \
+  --set operatorSecretName=usiar-operator-secrets \
+  --set modelSecretName=usiar-model-provider-secrets \
+  --set-string image.digest=sha256:<64-hex-digest> \
+  --wait --timeout 15m
+~~~
+
+## Prometheus monitoring
+
+Enable the Prometheus Operator resources only when the CRDs are installed in the target cluster:
+
+~~~yaml
+observability:
+  serviceMonitor:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+  prometheusRule:
+    enabled: true
+    labels:
+      release: kube-prometheus-stack
+~~~
+
+The API ServiceMonitor supplies the USIAR_METRICS_TOKEN from the application Secret as a Bearer credential. Worker and dispatcher metrics are only exposed inside the cluster. PrometheusRule provisions alerts for API 5xx and latency, worker failures and duration, and outbox dispatch failures. Ensure Prometheus selectors match the labels configured above.
+
 ## NetworkPolicy
 
 The chart enables NetworkPolicies by default. It allows same-namespace service access to the expected PostgreSQL, Redis, object-store and OTLP ports, plus DNS. Set networkPolicy.externalEgressRules to explicit CIDRs/ports for managed external services. For example:
