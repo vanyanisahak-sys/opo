@@ -67,6 +67,17 @@ def upgrade() -> None:
             ["tenant_id", "published_at", "created_at"],
         )
 
+    op.execute("DROP POLICY IF EXISTS operator_tenant_read ON tenants")
+    op.execute("DROP POLICY IF EXISTS operator_tenant_insert ON tenants")
+    op.execute(
+        "CREATE POLICY operator_tenant_read ON tenants "
+        "FOR SELECT TO usiar_operator USING (true)"
+    )
+    op.execute(
+        "CREATE POLICY operator_tenant_insert ON tenants "
+        "FOR INSERT TO usiar_operator WITH CHECK (true)"
+    )
+
     op.execute("DROP POLICY IF EXISTS application_outbox_insert ON outbox_events")
     op.execute("DROP POLICY IF EXISTS dispatcher_outbox_access ON outbox_events")
     op.execute("ALTER TABLE outbox_events ENABLE ROW LEVEL SECURITY")
