@@ -18,7 +18,7 @@ from usiar.server.archive import ArchiveRejected, safe_extract_project
 from usiar.server.auth import authenticate_api_key, create_tenant, issue_api_key
 from usiar.server.config import Settings
 from usiar.server.db import set_tenant_context
-from usiar.server.models import Base, Project, ResearchJob, OutboxEvent
+from usiar.server.models import APIKey, Project, ResearchJob, OutboxEvent, Tenant
 from usiar.server.app import create_app
 
 
@@ -99,22 +99,31 @@ class ProductionSettingsTests(unittest.TestCase):
 
 
 DATABASE_URL = os.getenv("USIAR_TEST_DATABASE_URL")
+ADMIN_DATABASE_URL = os.getenv("USIAR_DATABASE_URL")
+DISPATCHER_DATABASE_URL = os.getenv("USIAR_DISPATCHER_DATABASE_URL")
 
 
 @unittest.skipUnless(DATABASE_URL, "USIAR_TEST_DATABASE_URL is required for PostgreSQL integration tests")
 class PostgresTenantIsolationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if not ADMIN_DATABASE_URL or not DISPATCHER_DATABASE_URL:
+            raise unittest.SkipTest("admin and dispatcher PostgreSQL URLs are required")
         cls.engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-        Base.metadata.create_all(cls.engine, checkfirst=True)
         cls.factory = sessionmaker(cls.engine, expire_on_commit=False)
+        cls.admin_engine = create_engine(ADMIN_DATABASE_URL, pool_pre_ping=True)
+        cls.admin_factory = sessionmaker(cls.admin_engine, expire_on_commit=False)
+        cls.dispatcher_engine = create_engine(DISPATCHER_DATABASE_URL, pool_pre_ping=True)
+        cls.dispatcher_factory = sessionmaker(cls.dispatcher_engine, expire_on_commit=False)
 
     @classmethod
     def tearDownClass(cls):
         cls.engine.dispose()
+        cls.admin_engine.dispose()
+        cls.dispatcher_engine.dispose()
 
     def _tenant(self, slug: str):
-        with self.factory.begin() as session:
+        with self.admin_factory.begin() as session:
             return create_tenant(session, "Test " + slug, slug)
 
     def test_api_keys_are_hashed_and_tenant_bound(self):
@@ -132,6 +141,15 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             self.assertEqual(principal.scopes, frozenset({"research:read"}))
             self.assertIsNone(authenticate_api_key(session, settings, raw_key + "wrong"))
 
+    def test_runtime_database_role_is_not_privileged(self):
+        from sqlalchemy import text
+        with self.factory() as session:
+            row = session.execute(text(
+                "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
+            )).one()
+        self.assertFalse(row.rolsuper)
+        self.assertFalse(row.rolbypassrls)
+
     def test_postgres_row_level_security_hides_other_tenant_projects(self):
         tenant_a = self._tenant("rls-a-" + uuid.uuid4().hex[:8])
         tenant_b = self._tenant("rls-b-" + uuid.uuid4().hex[:8])
@@ -143,9 +161,15 @@ class PostgresTenantIsolationTests(unittest.TestCase):
                 artifact_key=f"tenants/{tenant_a.id}/projects/{project_id}/source.tar.gz",
                 artifact_sha256="a" * 64, artifact_size=10, status="ready",
             ))
+        from sqlalchemy import text
         with self.factory.begin() as session:
             set_tenant_context(session, tenant_b.id)
+            current_tenant = session.execute(text(
+                "SELECT current_setting('usiar.tenant_id', true)"
+            )).scalar_one()
+            self.assertEqual(current_tenant, str(tenant_b.id))
             self.assertIsNone(session.scalar(select(Project).where(Project.id == project_id)))
+            self.assertIsNone(session.scalar(select(Tenant).where(Tenant.id == tenant_a.id)))
         with self.factory.begin() as session:
             set_tenant_context(session, tenant_a.id)
             self.assertIsNotNone(session.scalar(select(Project).where(Project.id == project_id)))
@@ -180,7 +204,7 @@ class PostgresTenantIsolationTests(unittest.TestCase):
         with self.factory.begin() as session:
             set_tenant_context(session, tenant_a.id)
             self.assertEqual(session.scalar(select(ResearchJob).where(ResearchJob.id == uuid.UUID(first["id"]))).status, "queued")
-        with self.factory() as session:
+        with self.dispatcher_factory() as session:
             self.assertEqual(len(session.scalars(select(OutboxEvent).where(OutboxEvent.aggregate_id == uuid.UUID(first["id"]))).all()), 1)
 
 
