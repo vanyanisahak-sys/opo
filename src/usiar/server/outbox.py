@@ -1,0 +1,84 @@
+"""Reliable outbox-to-RQ dispatcher.
+
+The outbox record is committed with the research job. Dispatch is repeatable:
+RQ job IDs are deterministic, so a crash between Redis enqueue and PostgreSQL
+acknowledgement does not create an unbounded set of duplicate work items.
+"""
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from datetime import datetime, timezone
+
+from redis import Redis
+from rq import Queue
+from rq.exceptions import DuplicateJobError
+from rq.retry import Retry
+from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
+
+from .config import Settings
+from .db import build_engine, build_session_factory
+from .models import OutboxEvent
+
+logger = logging.getLogger("usiar.outbox")
+
+
+def dispatch_once(factory: sessionmaker, redis_client: Redis, settings: Settings, batch_size: int = 25) -> int:
+    published = 0
+    queue = Queue("usiar:research", connection=redis_client, default_timeout=settings.job_timeout_seconds)
+    with factory.begin() as session:
+        events = session.scalars(
+            select(OutboxEvent).where(OutboxEvent.published_at.is_(None))
+            .order_by(OutboxEvent.created_at).with_for_update(skip_locked=True).limit(batch_size)
+        ).all()
+        for event in events:
+            try:
+                if event.topic != "research.requested":
+                    event.last_error = "unsupported_topic"
+                    event.attempts += 1
+                    continue
+                job_id = f"usiar-{event.aggregate_id}"
+                try:
+                    queue.enqueue_call(
+                        func="usiar.server.worker.process_research_job",
+                        args=(str(event.aggregate_id),),
+                        job_id=job_id,
+                        retry=Retry(max=settings.job_max_retries, interval=[10, 30, 90]),
+                        result_ttl=86400,
+                        failure_ttl=604800,
+                    )
+                except DuplicateJobError:
+                    existing = queue.fetch_job(job_id)
+                    if existing is None:
+                        raise
+                event.published_at = datetime.now(timezone.utc)
+                event.attempts += 1
+                event.last_error = None
+                published += 1
+            except Exception as exc:
+                event.attempts += 1
+                event.last_error = type(exc).__name__
+                logger.exception("outbox_dispatch_failed", extra={"outbox_id": str(event.id)})
+    return published
+
+
+def run_forever() -> None:
+    from redis import Redis
+    settings = Settings()
+    engine = build_engine(settings)
+    factory = build_session_factory(engine)
+    redis_client = Redis.from_url(settings.redis_url)
+    try:
+        while True:
+            count = dispatch_once(factory, redis_client, settings)
+            if count == 0:
+                time.sleep(1.0)
+    finally:
+        redis_client.close()
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    run_forever()
