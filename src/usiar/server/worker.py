@@ -28,6 +28,12 @@ from .storage import ArtifactStore
 logger = logging.getLogger("usiar.worker")
 
 
+def _ensure_remote_sandbox_supported(payload: dict[str, Any]) -> None:
+    """Fail old queued requests rather than silently skipping sandbox verification."""
+    if payload.get("verification_image") is not None or payload.get("verification_command") is not None:
+        raise RuntimeError("remote_sandbox_runner_not_implemented")
+
+
 def _load_project(settings: Settings, artifacts: ArtifactStore, project: Project, destination: Path) -> Path:
     from .archive import safe_extract_project
     with tempfile.TemporaryDirectory(prefix="usiar-artifact-") as tmp:
@@ -68,6 +74,7 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
             job.started_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
             tenant_id = job.tenant_id
             payload = dict(job.payload)
+            _ensure_remote_sandbox_supported(payload)
             project_id = job.project_id
             record_event(session, tenant_id, "research.started", "research_job", str(job.id))
         if settings.otel_enabled:
