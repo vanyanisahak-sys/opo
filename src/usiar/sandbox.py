@@ -143,7 +143,8 @@ class DockerSandbox:
                 cleanup_note = None
                 status = None
                 return_code = None
-                deadline = started + self.timeout_seconds
+                # The execution timeout covers the actual container run, not workspace copying or patch preparation.
+                deadline = time.monotonic() + self.timeout_seconds
 
                 def stop_container() -> str:
                     # First remove an already-created container. If Docker is still
