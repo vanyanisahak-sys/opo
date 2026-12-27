@@ -44,16 +44,17 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
-          envFrom:
-            - secretRef:
-                name: {{ required "secretName must reference an externally managed Kubernetes Secret" .Values.secretName }}
           env:
             - name: USIAR_ENVIRONMENT
               value: production
             - name: USIAR_SERVICE_NAME
               value: usiar-api
-            - name: USIAR_OTEL_ENABLED
-              value: "true"
+            - name: USIAR_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: USIAR_DATABASE_URL
+            {{- include "usiar.commonRuntimeEnv" . | nindent 12 }}
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           startupProbe:
