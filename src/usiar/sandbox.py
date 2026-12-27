@@ -171,6 +171,13 @@ class DockerSandbox:
                             status = "passed" if return_code == 0 else "failed"
                             break
                         except subprocess.TimeoutExpired:
+                            # A timeout from the final <=1s poll consumes the
+                            # remaining command budget even when the test clock
+                            # is mocked and does not advance.
+                            if remaining <= 1.0:
+                                cleanup_note = stop_container()
+                                status = "timeout"
+                                break
                             continue
                 except BaseException:
                     _force_remove_container(docker, container_name)
