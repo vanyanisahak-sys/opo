@@ -142,12 +142,29 @@ jobs:
         with:
           version: v3.22.2
 
-      - name: Package versioned Helm chart
+      - name: Package versioned Helm chart pinned to the signed image digest
         env:
           RELEASE_VERSION: ${{ github.ref_name }}
+          IMAGE_DIGEST: ${{ needs.build-scan-sign.outputs.digest }}
         run: |
           VERSION="${RELEASE_VERSION#v}"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          values = Path("deploy/helm/usiar/values.yaml")
+          content = values.read_text()
+          digest = os.environ["IMAGE_DIGEST"]
+          if not digest.startswith("sha256:") or len(digest) != 71:
+              raise SystemExit("build job did not provide a valid SHA-256 OCI digest")
+          needle = '  digest: ""'
+          if content.count(needle) != 1:
+              raise SystemExit("expected exactly one empty image.digest value")
+          values.write_text(content.replace(needle, f'  digest: "{digest}"'))
+          PY
           helm lint deploy/helm/usiar
+          helm template usiar deploy/helm/usiar --namespace usiar-system > /tmp/usiar-release.yaml
+          grep -F "image: ghcr.io/vanyanisahak-sys/opo@${IMAGE_DIGEST}" /tmp/usiar-release.yaml
           helm package deploy/helm/usiar --version "$VERSION" --app-version "$VERSION"
 
       - name: Login to GHCR OCI registry
