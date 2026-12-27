@@ -14,7 +14,7 @@ The main branch includes a working research engine and a multi-tenant service fo
 - CI matrix on Python 3.11–3.13, PostgreSQL integration tests, Compose configuration checks and Helm lint/render.
 - Signed multi-platform container workflow with Trivy, SBOM and provenance.
 
-The current mainline baseline has passed the repository CI and container build/scan/sign workflow. This workstream branch adds the hardening items checked above; its latest CI run must pass before the branch is merged. The version-tag release and live environment qualification remain external acceptance steps.
+The mainline baseline has passed repository CI and the container build/scan/sign workflow. This branch contains additional production hardening; its final commit must pass the full CI matrix before merge. Version-tag release and live environment qualification remain separate acceptance gates.
 
 ## Workstream A — security and tenant isolation (P0)
 
