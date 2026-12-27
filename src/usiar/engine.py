@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -116,6 +117,34 @@ class ResearchEngine:
                         candidate["status"] = f"verification_{result.status}"
                 if len(candidates) > 3:
                     uncertainties.append("Only the first three patch candidates were sent to isolated verification in this run.")
+        learned_patterns: list[str] = []
+        verification_by_summary = {item.get("candidate"): item for item in verification_results}
+        for index, candidate in enumerate(candidates):
+            summary = str(candidate.get("summary", f"Candidate {index + 1}"))
+            mechanism = str(candidate.get("mechanism", "unspecified mechanism"))
+            solution = candidate.get("changes", [])
+            if not isinstance(solution, list) or not solution:
+                solution = [summary]
+            patch_text = candidate.get("patch") if isinstance(candidate.get("patch"), str) else ""
+            digest = hashlib.sha256(patch_text.encode("utf-8")).hexdigest() if patch_text else ""
+            stable = hashlib.sha256(f"{case.case_id}|{summary}|{mechanism}|{digest}".encode()).hexdigest()[:24]
+            verification = verification_by_summary.get(summary)
+            record = {
+                "pattern_id": f"ai-{stable}", "title": summary, "mechanism": mechanism,
+                "problem": case.observed_behavior or case.title,
+                "solution": "\\n".join(str(item) for item in solution),
+                "preconditions": candidate.get("preconditions", []) if isinstance(candidate.get("preconditions", []), list) else [],
+                "limitations": candidate.get("risks", []) if isinstance(candidate.get("risks", []), list) else [],
+                "languages": list(profile.get("languages", {}).keys()) if isinstance(profile.get("languages", {}), dict) else [],
+                "evidence": ([{"kind": "isolated-test-run", "description": str(verification.get("note", "")), "result": verification.get("status")}] if verification else []),
+                "verification": ([{"kind": "disposable-test", "result": verification.get("status")}] if verification else []),
+                "status": "proposed",
+                "provenance": {"kind": "ai-generated-candidate", "case_id": case.case_id, "patch_sha256": digest, "trust_note": "Proposal only; independent review is required before promotion to verified."},
+            }
+            try:
+                learned_patterns.append(self.store.add(record))
+            except (ValueError, TypeError):
+                uncertainties.append(f"Could not persist proposed knowledge record for candidate: {summary}")
         if plugin_errors:
             uncertainties.extend(f"plugin unavailable or failed: {error}" for error in plugin_errors)
         if errors:
@@ -139,7 +168,7 @@ class ResearchEngine:
             case_id=case.case_id, status=status, project_profile=profile, retrieved_patterns=retrieved,
             hypotheses=hypotheses, experiments=experiments, candidates=candidates,
             uncertainties=list(dict.fromkeys(uncertainties)), next_actions=list(dict.fromkeys(next_actions)),
-            verification_results=verification_results,
+            verification_results=verification_results, learned_patterns=learned_patterns,
         )
 
 
