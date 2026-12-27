@@ -104,6 +104,7 @@ jobs:
             --namespace usiar-system \
             --set api.ingress.enabled=true \
             --set observability.serviceMonitor.enabled=true \
+            --set observability.prometheusRule.enabled=true \
             --set networkPolicy.externalEgressRules[0].to[0].ipBlock.cidr=10.0.0.0/8 \
             --set networkPolicy.externalEgressRules[0].ports[0].protocol=TCP \
             --set networkPolicy.externalEgressRules[0].ports[0].port=443 \
