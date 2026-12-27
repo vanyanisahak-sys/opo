@@ -74,6 +74,10 @@ def main() -> int:
                 "knowledge_patterns": (
                     "GRANT SELECT, INSERT, UPDATE ON TABLE knowledge_patterns TO " + app_user,
                 ),
+                "runtime_events": (
+                    "GRANT SELECT, INSERT ON TABLE runtime_events TO " + app_user,
+                    "GRANT SELECT (received_at) ON TABLE runtime_events TO " + app_user,
+                ),
                 "outbox_events": (
                     "GRANT INSERT ON TABLE outbox_events TO " + app_user,
                     "GRANT SELECT (created_at) ON TABLE outbox_events TO " + app_user,
