@@ -78,7 +78,10 @@ def create_server(host: str = "127.0.0.1", port: int = 8765, db_path: str | None
                     if not isinstance(case_value, dict):
                         raise ValueError("case object is required")
                     case = ProblemCase.from_dict(case_value)
-                    report = engine.research(case, value.get("project_root"))
+                    include_context = value.get("include_source_context", False)
+                    if not isinstance(include_context, bool):
+                        raise ValueError("include_source_context must be a boolean")
+                    report = engine.research(case, value.get("project_root"), include_context)
                     self._send(200, report.to_dict())
                 elif self.path == "/v1/knowledge/search":
                     query = value.get("query")
