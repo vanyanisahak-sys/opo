@@ -38,6 +38,10 @@ dev = [
 
 [project.scripts]
 usiar = "usiar.cli:main"
+usiar-api = "usiar.server.__main__:main"
+usiar-admin = "usiar.server.admin:main"
+usiar-worker = "usiar.server.worker:run_worker"
+usiar-outbox = "usiar.server.outbox:run_forever"
 
 [project.entry-points."usiar.detectors"]
 sarif = "usiar.adapters.sarif:SarifDetector"
