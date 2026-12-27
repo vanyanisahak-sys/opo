@@ -1,0 +1,54 @@
+{
+  "uid": "usiar-overview",
+  "title": "USIAR Production Overview",
+  "tags": ["usiar", "production"],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "15s",
+  "time": {"from": "now-6h", "to": "now"},
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP request rate",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "sum by (status) (rate(usiar_http_requests_total[5m]))"}]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP p95 latency",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le, path) (rate(usiar_http_request_duration_seconds_bucket[5m])))"}]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Research jobs completed",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "sum by (status) (rate(usiar_jobs_completed_total[5m]))"}]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Worker p95 duration",
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(usiar_worker_job_duration_seconds_bucket[5m])))"}]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Outbox dispatch failures",
+      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "rate(usiar_outbox_events_failed_total[5m])"}]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Telemetry events ingested",
+      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": "rate(usiar_runtime_events_ingested_total[5m])"}]
+    }
+  ]
+}
