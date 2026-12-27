@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -45,23 +45,37 @@ class Settings(BaseSettings):
     def validate_production(self):
         if self.environment.lower() == "production":
             role = self.service_name
-            if not self.database_url.startswith("postgresql"):
-                raise ValueError("production requires PostgreSQL")
-            if "sslmode=verify-full" not in self.database_url:
-                raise ValueError("production PostgreSQL connections must use sslmode=verify-full")
+            try:
+                database_url = urlsplit(self.database_url)
+                database_query = parse_qs(database_url.query, keep_blank_values=True)
+                sslmodes = [value.lower() for value in database_query.get("sslmode", [])]
+                postgres_tls = (
+                    database_url.scheme in {"postgresql", "postgresql+psycopg", "postgresql+psycopg2"}
+                    and bool(database_url.hostname)
+                    and sslmodes == ["verify-full"]
+                )
+            except ValueError:
+                postgres_tls = False
+            if not postgres_tls:
+                raise ValueError("production PostgreSQL connections must use a valid host and exactly one sslmode=verify-full")
             if role in {"usiar-api", "usiar-worker", "usiar-dispatcher"}:
                 try:
                     redis_url = urlsplit(self.redis_url)
+                    redis_query = parse_qs(redis_url.query, keep_blank_values=True)
+                    cert_reqs = redis_query.get("ssl_cert_reqs", ["required"])[-1].lower()
+                    check_hostname = redis_query.get("ssl_check_hostname", ["true"])[-1].lower()
                     authenticated_tls_redis = (
                         redis_url.scheme == "rediss"
                         and bool(redis_url.hostname)
                         and bool(redis_url.password)
+                        and cert_reqs == "required"
+                        and check_hostname not in {"0", "false", "no", "off"}
                     )
                 except ValueError:
                     authenticated_tls_redis = False
                 if not authenticated_tls_redis:
                     raise ValueError(
-                        "production Redis must use an authenticated rediss:// URL"
+                        "production Redis must use authenticated rediss:// with certificate and hostname verification enabled"
                     )
             if role == "usiar-api":
                 pepper = self.api_key_pepper.get_secret_value()
