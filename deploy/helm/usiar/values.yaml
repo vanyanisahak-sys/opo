@@ -20,7 +20,18 @@ serviceAccount:
 podAnnotations: {}
 podLabels: {}
 
-secretName: usiar-production-secrets
+secretName: usiar-app-secrets
+operatorSecretName: usiar-operator-secrets
+modelSecretName: usiar-model-provider-secrets
+
+objectStore:
+  endpoint: https://s3.example.com
+  region: us-east-1
+  bucket: usiar-artifacts
+  serverSideEncryption: aws:kms
+
+observability:
+  otlpEndpoint: http://otel-collector.observability.svc.cluster.local:4318
 
 database:
   # Must use distinct users: migration owner, usiar_app runtime, usiar_dispatcher.
