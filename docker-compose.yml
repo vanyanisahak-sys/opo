@@ -97,11 +97,6 @@ services:
     environment:
       USIAR_ENVIRONMENT: \${USIAR_ENVIRONMENT:-development}
       USIAR_DATABASE_URL: postgresql+psycopg://\${POSTGRES_USER:-usiar}:\${POSTGRES_PASSWORD}@postgres:5432/\${POSTGRES_DB:-usiar}
-      USIAR_API_KEY_PEPPER: \${USIAR_API_KEY_PEPPER:?Set USIAR_API_KEY_PEPPER in .env}
-      USIAR_LOG_LEVEL: \${USIAR_LOG_LEVEL:-INFO}
-    environment:
-      USIAR_ENVIRONMENT: \${USIAR_ENVIRONMENT:-development}
-      USIAR_DATABASE_URL: postgresql+psycopg://\${POSTGRES_USER:-usiar}:\${POSTGRES_PASSWORD}@postgres:5432/\${POSTGRES_DB:-usiar}
       USIAR_OBJECT_STORE_ENDPOINT: \${USIAR_OBJECT_STORE_ENDPOINT:-http://minio:9000}
       USIAR_OBJECT_STORE_REGION: \${USIAR_OBJECT_STORE_REGION:-us-east-1}
       USIAR_OBJECT_STORE_BUCKET: usiar-artifacts
