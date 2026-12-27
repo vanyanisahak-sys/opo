@@ -1,0 +1,82 @@
+{{- if and .Values.observability.enabled .Values.observability.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "usiar.fullname" . }}
+  labels:
+    {{- include "usiar.labels" . | nindent 4 }}
+    {{- with .Values.observability.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: usiar.api
+      rules:
+        - alert: USIARAPIHigh5xxRate
+          expr: |
+            (
+              sum(rate(usiar_http_requests_total{status=~"5.."}[5m]))
+              /
+              clamp_min(sum(rate(usiar_http_requests_total[5m])), 0.001)
+            ) > 0.05
+          for: 10m
+          labels:
+            severity: critical
+            service: usiar
+          annotations:
+            summary: "USIAR API 5xx rate is above 5%"
+            description: "More than 5% of USIAR API requests have returned 5xx for ten minutes."
+            runbook_url: "https://github.com/vanyanisahak-sys/opo/blob/main/docs/OPERATIONS.md#api-high-5xx-rate"
+        - alert: USIARAPIP95LatencyHigh
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (le) (rate(usiar_http_request_duration_seconds_bucket[5m]))
+            ) > 1.5
+          for: 10m
+          labels:
+            severity: warning
+            service: usiar
+          annotations:
+            summary: "USIAR API p95 latency is above 1.5 seconds"
+            description: "Check API saturation, PostgreSQL latency, Redis, object storage and external dependencies."
+            runbook_url: "https://github.com/vanyanisahak-sys/opo/blob/main/docs/OPERATIONS.md#api-latency"
+    - name: usiar.research
+      rules:
+        - alert: USIARResearchJobsFailing
+          expr: increase(usiar_jobs_completed_total{status="failed"}[10m]) >= 5
+          for: 5m
+          labels:
+            severity: critical
+            service: usiar-worker
+          annotations:
+            summary: "At least five USIAR research jobs failed in ten minutes"
+            description: "Inspect worker error_code values, job payload provenance and correlated traces."
+            runbook_url: "https://github.com/vanyanisahak-sys/opo/blob/main/docs/OPERATIONS.md#research-job-failures"
+        - alert: USIARWorkerDurationP95High
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (le) (rate(usiar_worker_job_duration_seconds_bucket[10m]))
+            ) > 900
+          for: 10m
+          labels:
+            severity: warning
+            service: usiar-worker
+          annotations:
+            summary: "USIAR worker p95 job duration is above 15 minutes"
+            description: "Check queue backlog, model-provider latency, sandbox timeouts and workspace resource pressure."
+            runbook_url: "https://github.com/vanyanisahak-sys/opo/blob/main/docs/OPERATIONS.md#worker-duration"
+    - name: usiar.outbox
+      rules:
+        - alert: USIAROutboxDispatchFailures
+          expr: increase(usiar_outbox_events_failed_total[5m]) >= 3
+          for: 5m
+          labels:
+            severity: critical
+            service: usiar-dispatcher
+          annotations:
+            summary: "USIAR outbox dispatcher is failing to enqueue jobs"
+            description: "Check Redis connectivity, dispatcher database grants and outbox last_error metadata."
+            runbook_url: "https://github.com/vanyanisahak-sys/opo/blob/main/docs/OPERATIONS.md#outbox-failures"
+{{- end }}
