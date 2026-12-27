@@ -1,7 +1,7 @@
 """Strict public API schemas."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Literal
 from uuid import UUID
 
@@ -67,3 +67,32 @@ class KnowledgeReview(StrictModel):
             if not value or not any(item.get("result") in {"passed", "verified", "confirmed"} for item in value):
                 raise ValueError("verified decisions require at least one passing verification record")
         return value
+
+
+class TelemetryEventInput(StrictModel):
+    event_id: str | None = Field(default=None, max_length=128)
+    occurred_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    service_name: str = Field(min_length=1, max_length=200)
+    event_type: str = Field(min_length=1, max_length=100)
+    severity: Literal["debug", "info", "warning", "error", "fatal"] = "info"
+    message: str = Field(min_length=1, max_length=8000)
+    trace_id: str | None = Field(default=None, max_length=64)
+    span_id: str | None = Field(default=None, max_length=32)
+    attributes: dict[str, Any] = Field(default_factory=dict, max_length=50)
+
+    @field_validator("occurred_at")
+    @classmethod
+    def require_timezone(cls, value):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("occurred_at must include a timezone")
+        return value
+
+
+class TelemetryBatch(StrictModel):
+    project_id: UUID | None = None
+    events: list[TelemetryEventInput] = Field(min_length=1, max_length=250)
+
+
+class TelemetryIngestResponse(StrictModel):
+    accepted: int
+    duplicates: int
