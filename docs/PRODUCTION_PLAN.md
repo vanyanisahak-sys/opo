@@ -14,7 +14,7 @@ The main branch includes a working research engine and a multi-tenant service fo
 - CI matrix on Python 3.11–3.13, PostgreSQL integration tests, Compose configuration checks and Helm lint/render.
 - Signed multi-platform container workflow with Trivy, SBOM and provenance.
 
-The mainline baseline has passed repository CI and the container build/scan/sign workflow. This branch contains additional production hardening; its final commit must pass the full CI matrix before merge. Version-tag release and live environment qualification remain separate acceptance gates.
+The current mainline includes durable research-job checkpoints, heartbeat timestamps, progress reporting and cooperative cancellation. This branch layers the production hardening below on top of those changes. Its final commit must pass the full CI matrix before merge. Version-tag release and live environment qualification remain separate acceptance gates.
 
 ## Workstream A — security and tenant isolation (P0)
 
@@ -92,7 +92,9 @@ The hosted worker never mounts the Docker socket or executes untrusted project c
 ### Implement in repository
 
 - [ ] Add explicit readiness/health and queue-backlog metrics for every dependency and service role.
-- [ ] Add graceful worker shutdown and in-flight job lease/heartbeat handling.
+- [x] Persist tenant-scoped stage checkpoints, progress and heartbeat timestamps for research jobs.
+- [x] Expose tenant-scoped progress and support queued/active cooperative cancellation, including cancellation during local Docker verification.
+- [ ] Add graceful worker shutdown and stale in-flight job recovery/lease reconciliation.
 - [ ] Add outbox backlog age, oldest pending event and permanent-failure metrics.
 - [ ] Add idempotent artifact garbage collection and tenant deletion lifecycle.
 - [ ] Add database migration compatibility tests for upgrades from every supported revision.
