@@ -136,7 +136,12 @@ class ResearchEngine:
                     if not isinstance(patch_text, str) or not patch_text.strip():
                         candidate["verification_status"] = "skipped_no_patch"
                         continue
-                    result = runner.run(root, verification_command, patch_text)
+                    result = runner.run(
+                        root, verification_command, patch_text,
+                        cancel_check=cancel_check,
+                    )
+                    if result.status == "cancelled":
+                        raise ResearchCancelled("research cancellation requested during sandbox verification")
                     verification_results.append({"candidate": candidate.get("summary", "unnamed candidate"), **asdict(result)})
                     candidate["verification_status"] = result.status
                     if result.status == "passed":
