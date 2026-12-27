@@ -8,6 +8,7 @@
 - [x] Research orchestration with explicit unknowns and no-provider fallback.
 - [x] Opt-in disposable Docker command runner.
 - [x] Preflight-validated unified patch application to a disposable copy before explicit test execution.
+- [x] Optional research-to-patch verification when the user supplies a digest-pinned image and explicit test argv.
 - [x] Local loopback-first HTTP API and trusted Python entry-point extension groups.
 - [x] Unit tests and CI workflow.
 
