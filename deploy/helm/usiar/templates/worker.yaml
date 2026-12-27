@@ -38,18 +38,22 @@ spec:
           command: ["python", "-m", "usiar.server.worker"]
           envFrom:
             - secretRef:
-                name: {{ required "secretName must reference an externally managed Kubernetes Secret" .Values.secretName }}
+                name: {{ required "modelSecretName must reference a dedicated model-provider Secret" .Values.modelSecretName }}
           env:
             - name: USIAR_ENVIRONMENT
               value: production
             - name: USIAR_SERVICE_NAME
               value: usiar-worker
-            - name: USIAR_OTEL_ENABLED
-              value: "true"
+            - name: USIAR_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: USIAR_DATABASE_URL
             - name: USIAR_WORKER_METRICS_PORT
               value: {{ .Values.worker.metricsPort | quote }}
             - name: USIAR_WORKSPACE_ROOT
               value: /var/lib/usiar/workspaces
+            {{- include "usiar.commonRuntimeEnv" . | nindent 12 }}
           ports:
             - name: metrics
               containerPort: {{ .Values.worker.metricsPort }}
