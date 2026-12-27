@@ -452,6 +452,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             tenant_id=principal.tenant_id, project_id=body.project_id,
             idempotency_key=idempotency_key, payload=payload,
             max_attempts=settings.job_max_retries,
+            checkpoint={"stage": "queued", "progress_percent": 0},
         )
         session.add(job)
         try:
@@ -507,12 +508,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_id, ResearchJob.tenant_id == principal.tenant_id).with_for_update())
         if job is None:
             raise HTTPException(404, "job_not_found")
+        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
         if job.status in {"queued", "retrying"}:
             job.status = "cancelled"
-            job.completed_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+            job.completed_at = now
+            job.heartbeat_at = now
+            job.checkpoint = {
+                "stage": "cancelled",
+                "progress_percent": 100,
+                "updated_at": now.isoformat(),
+            }
+            action = "research.cancelled"
         elif job.status == "running":
             job.cancel_requested = True
-        record_event(session, principal.tenant_id, "research.cancel_requested", "research_job", str(job.id), principal.key_id)
+            action = "research.cancel_requested"
+        else:
+            # Terminal jobs cannot be cancelled retroactively.
+            return JobResponse.model_validate(job, from_attributes=True)
+        record_event(session, principal.tenant_id, action, "research_job", str(job.id), principal.key_id)
         session.commit()
         return JobResponse.model_validate(job, from_attributes=True)
 
