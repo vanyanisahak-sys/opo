@@ -1,0 +1,15 @@
+{
+  "pattern_id": "example-transaction-invariant-001",
+  "title": "Preserve transactional aggregate invariants",
+  "mechanism": "A multi-step update can leave a persisted aggregate inconsistent when related writes are not committed atomically or when concurrent updates overwrite one another.",
+  "invariant": "The stored aggregate equals the result of the documented aggregation function over its authoritative records.",
+  "problem": "A persisted aggregate may diverge from its authoritative component records under partial failure or concurrency.",
+  "solution": "Define the aggregate invariant, identify the transaction boundary, and use an atomic transaction or a versioned compare-and-swap update appropriate to the storage engine.",
+  "preconditions": ["The system has an authoritative set of component records.", "The consistency requirement and transaction boundary are known."],
+  "limitations": ["A database transaction alone may not cover external services.", "Distributed workflows may require idempotency and compensation rather than a single ACID transaction."],
+  "languages": ["language-independent"],
+  "evidence": [],
+  "verification": [],
+  "status": "proposed",
+  "provenance": {"kind": "illustrative-seed", "note": "Example only; not an evidence-backed repair for a particular project."}
+}
