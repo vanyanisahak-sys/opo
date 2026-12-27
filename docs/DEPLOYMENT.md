@@ -24,14 +24,14 @@ The MinIO bucket is versioned. PostgreSQL and Redis use persistent volumes. The 
 
 ## Provision a tenant and API key
 
-After migrations have completed:
+After migrations and the restricted database grants have completed, provision tenants and API keys through the isolated `ops` profile. The service is not running persistently and does not share the API/worker runtime database role:
 
 ```bash
-docker compose exec api python -m usiar.server.admin create-tenant --name "Example team" --slug example-team
-docker compose exec api python -m usiar.server.admin issue-key --tenant example-team --name ci --scopes projects:write,research:write,research:read,knowledge:read
+docker compose --profile ops run --rm db-admin create-tenant --name "Example team" --slug example-team
+docker compose --profile ops run --rm db-admin issue-key --tenant example-team --name ci --scopes projects:write,research:write,research:read,knowledge:read,telemetry:write
 ```
 
-The API key is printed once. Put it in a secret manager; it is stored server-side only as a keyed HMAC digest. The pepper must be at least 32 random bytes and must remain stable for the lifetime of keys. Rotating it requires a coordinated re-issue of keys.
+The API key is printed once. Put it in a secret manager; it is stored server-side only as a keyed HMAC digest. Do not issue or revoke credentials through the API container's restricted database identity. The pepper must be at least 32 random bytes and must remain stable for the lifetime of keys. Rotating it requires a coordinated re-issue of keys.
 
 ## Submit a source archive and research job
 
