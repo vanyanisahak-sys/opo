@@ -18,11 +18,11 @@ class PatchSafetyTests(unittest.TestCase):
     def test_validates_and_applies_patch_to_supplied_tree(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "app.py").write_text("print('old')\\n")
+            (root / "app.py").write_text("print('old')\n")
             files = validate_unified_patch(VALID_PATCH)
             self.assertEqual(files, ["app.py"])
             self.assertEqual(apply_unified_patch(root, VALID_PATCH), ["app.py"])
-            self.assertEqual((root / "app.py").read_text(), "print('new')\\n")
+            self.assertEqual((root / "app.py").read_text(), "print('new')\n")
 
     def test_rejects_parent_traversal(self):
         patch = """diff --git a/../outside b/../outside
