@@ -109,6 +109,9 @@ networkPolicy:
     kubernetes.io/metadata.name: ingress-nginx
   metricsNamespaceLabels:
     kubernetes.io/metadata.name: monitoring
+  # Add exact CIDRs/ports for externally managed PostgreSQL, Redis, object storage,
+  # OTLP endpoints and model providers. No blanket external egress is enabled.
+  externalEgressRules: []
 
 podSecurityContext:
   runAsNonRoot: true
@@ -136,3 +139,4 @@ observability:
     enabled: false
     interval: 15s
     labels: {}
+
