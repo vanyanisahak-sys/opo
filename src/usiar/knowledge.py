@@ -66,8 +66,17 @@ class KnowledgeStore:
             raise ValueError("status must be proposed, verified, or rejected")
         evidence = record.get("evidence", [])
         verification = record.get("verification", [])
-        if status == "verified" and (not evidence or not verification):
-            raise ValueError("verified patterns require evidence and verification records")
+        for field_name, items in (("evidence", evidence), ("verification", verification),
+                                  ("preconditions", record.get("preconditions", [])),
+                                  ("limitations", record.get("limitations", [])),
+                                  ("languages", record.get("languages", []))):
+            if not isinstance(items, list) or any(not isinstance(item, (dict, str)) for item in items):
+                raise ValueError(f"{field_name} must be a list of strings or objects")
+        if status == "verified":
+            if not evidence or not verification or any(not isinstance(item, dict) for item in evidence + verification):
+                raise ValueError("verified patterns require structured evidence and verification records")
+            if not any(item.get("result") in {"passed", "verified", "confirmed"} for item in verification):
+                raise ValueError("verified patterns require at least one explicitly passing verification result")
         return {
             "pattern_id": str(record["pattern_id"]), "title": str(record["title"]),
             "mechanism": str(record["mechanism"]), "invariant": str(record.get("invariant", "")),
