@@ -14,6 +14,7 @@ import secrets
 from sqlalchemy import select
 
 from .auth import create_tenant, issue_api_key
+from .db import set_tenant_context
 from .config import Settings
 from .db import build_engine, build_session_factory
 from .models import APIKey, Tenant
@@ -52,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
                     record, raw = issue_api_key(session, settings, tenant.id, args.name, [x.strip() for x in args.scopes.split(",") if x.strip()], args.ttl_days)
                     print(json.dumps({"key_id": str(record.id), "prefix": record.prefix, "api_key": raw, "scopes": record.scopes, "warning": "plaintext key shown once; do not log or commit it"}))
                 else:
+                    set_tenant_context(session, tenant.id)
                     record = session.scalar(select(APIKey).where(
                         APIKey.tenant_id == tenant.id,
                         APIKey.prefix == args.prefix,
