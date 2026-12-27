@@ -33,6 +33,7 @@
 - The source-context redactor is not a complete secret scanner and may miss custom formats, generated credentials or unknown key names. Use dedicated secret scanning and inspect any data sent to model providers.
 - The service currently records a cancellation request; it does not guarantee immediate interruption of an already running research call. Durable checkpoints and stale-worker recovery still need implementation.
 - The worker does not receive a Docker socket in the Kubernetes chart. Run untrusted repository execution only through a separately designed and operated remote VM/microVM sandbox; do not add a Docker socket mount to application pods.
+- The hosted research API returns HTTP 501 when patch verification is requested because the remote sandbox service does not exist yet. Legacy queued jobs carrying those fields fail permanently rather than being reported as verified.
 - The hosted API currently returns HTTP 501 for patch-verification requests because a remote sandbox provider is not implemented. Legacy queued tasks carrying verification fields fail permanently rather than being marked as verified. Local CLI sandbox use is separate and does not make hosted verification available.
 - Production readiness also depends on external PostgreSQL/Redis/object-store availability, TLS/CA configuration, secret-manager integration, tested backup/restore and failover, retention/deletion policy, load/penetration testing and production SLOs. The repository does not prove those operational controls are live.
 
