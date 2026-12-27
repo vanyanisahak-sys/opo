@@ -1,0 +1,28 @@
+{
+  "title": "Observed behavior differs from business expectation",
+  "expected_behavior": "A completed order total must equal the sum of accepted line-item amounts, discounts, taxes, and fees under the documented rounding rule.",
+  "observed_behavior": "The persisted total differs from the independently recomputed expected total for a small subset of orders.",
+  "observations": [
+    {
+      "description": "The mismatch appears only when multiple discount rules apply to one order.",
+      "source": "operator-report",
+      "component": "order-pricing",
+      "event_type": "behavioral-deviation"
+    }
+  ],
+  "evidence": [],
+  "project_root": null,
+  "constraints": [
+    "Do not modify production data.",
+    "Preserve existing public API behavior unless a contract violation is demonstrated."
+  ],
+  "acceptance_criteria": [
+    "A minimized reproduction demonstrates the mismatch before the repair.",
+    "The repair passes the reproduction test and all relevant regression tests.",
+    "Rounding and discount-order semantics are explicitly documented."
+  ],
+  "environment": {
+    "deployment": "unknown",
+    "database": "unknown"
+  }
+}
