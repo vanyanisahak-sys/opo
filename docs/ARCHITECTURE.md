@@ -32,7 +32,7 @@ PostgreSQL row-level security is forced for tenant-owned tables. The API runtime
 - **Redis/RQ:** asynchronous work queue. PostgreSQL remains the source of truth for submitted work.
 - **Observability:** OpenTelemetry traces/logs and Prometheus metrics; local Compose includes Collector, Tempo, Loki, Prometheus and Grafana.
 
-The current cancellation endpoint records a cancellation request; a running engine is not guaranteed to stop immediately. Durable stage checkpoints and stale-worker lease recovery are not implemented yet.
+Running jobs now persist tenant-scoped stage checkpoints and heartbeat timestamps. Cancellation is cooperative between profiling, detector, retrieval, model-role, verification and knowledge-persistence stages; an in-flight model HTTP request or Docker verification process is not forcibly interrupted and may finish within its configured timeout. Stale-worker lease recovery and queue-depth autoscaling remain future work.
 
 ## 5. Artifact and execution boundaries
 
