@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy import (
     Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String,
-    Text, UniqueConstraint, Uuid, func,
+    Text, UniqueConstraint, Uuid, func, ForeignKeyConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -135,3 +135,30 @@ class KnowledgePattern(Base):
     search_vector: Mapped[Any] = mapped_column(TSVECTOR, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+class RuntimeEvent(Base):
+    __tablename__ = "runtime_events"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "event_key", name="uq_runtime_events_tenant_key"),
+        ForeignKeyConstraint(
+            ["tenant_id", "project_id"], ["projects.tenant_id", "projects.id"],
+            ondelete="CASCADE", name="fk_runtime_events_project_tenant",
+        ),
+        Index("ix_runtime_events_tenant_time", "tenant_id", "occurred_at"),
+        Index("ix_runtime_events_project_time", "tenant_id", "project_id", "occurred_at"),
+        Index("ix_runtime_events_service_time", "tenant_id", "service_name", "occurred_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    event_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    service_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    trace_id: Mapped[str | None] = mapped_column(String(64))
+    span_id: Mapped[str | None] = mapped_column(String(32))
+    attributes: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
