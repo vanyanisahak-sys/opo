@@ -11,7 +11,7 @@ USIAR investigates **arbitrary software-behavior deviations** rather than relyin
 - SQLite local knowledge store plus tenant-scoped PostgreSQL knowledge persistence for the service API. Candidate knowledge is proposed until reviewed; model output is not trusted as executable code.
 - Multi-tenant API with short-lived/scoped API keys, per-tenant PostgreSQL RLS, audit trail, idempotent job submission, rate limits and bounded uploads.
 - Project archive validation, SHA-256 artifact checks, S3-compatible storage, telemetry redaction/ingestion, readiness checks and metrics.
-- PostgreSQL transactional outbox and separate Redis/RQ dispatcher/worker roles for durable job submission and retry processing.
+- PostgreSQL transactional outbox and separate Redis/RQ dispatcher/worker roles for durable job submission and retry processing, with tenant-scoped stage checkpoints, heartbeat, progress reporting and cooperative cancellation.
 - Disposable Docker test runner with digest-pinned images, no network, non-root UID, dropped capabilities, resource limits and timeout cleanup. This is defense-in-depth, not a hostile-code VM boundary.
 - Docker Compose local stack and a Kubernetes Helm deployment template with non-root/read-only pods, security context, NetworkPolicies, HPA/PDB, migration hooks and external secret references.
 - CI across Python 3.11–3.13 with PostgreSQL integration, Compose validation and Helm lint/render; container build, image scan, SBOM/provenance and Cosign signing on the release path.
@@ -76,7 +76,7 @@ Without a configured model, research returns `needs_model_or_more_evidence` rath
 
 The Helm chart expects external PostgreSQL, Redis and S3-compatible object storage. It does not install or make those dependencies highly available. Configure TLS/CA verification, encryption, secret-manager-backed Kubernetes Secrets, exact egress CIDRs, ingress TLS, monitoring and immutable image digests before enabling live traffic.
 
-Start with [the Helm deployment runbook](deploy/helm/usiar/README.md) and [the production readiness notes](docs/PRODUCTION_DEPLOYMENT.md). Do not use the local Compose example as an internet-facing production deployment.
+Start with [the Helm deployment runbook](deploy/helm/usiar/README.md) and [the production readiness notes](docs/PRODUCTION_DEPLOYMENT.md). Do not use the local Compose example as an internet-facing production deployment. The step-by-step [production execution plan](docs/PRODUCTION_PLAN.md) and [operations incident runbook](docs/OPERATIONS.md) show what is implemented and which external gates remain.
 
 ## Research limits and trust boundaries
 
