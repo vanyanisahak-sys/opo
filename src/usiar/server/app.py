@@ -260,6 +260,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session: Session = Depends(get_db),
     ):
         enforce_rate_limit(request, principal)
+        set_tenant_context(session, principal.tenant_id)
         if not name.strip() or len(name) > 200:
             raise HTTPException(400, "invalid_project_name")
         if upload.filename and (Path(upload.filename).name != upload.filename or len(upload.filename) > 255):
@@ -322,6 +323,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session: Session = Depends(get_db),
     ):
         enforce_rate_limit(request, principal)
+        set_tenant_context(session, principal.tenant_id)
         project = session.scalar(select(Project).where(
             Project.id == project_id, Project.tenant_id == principal.tenant_id,
             Project.status == "ready",
@@ -411,6 +413,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session: Session = Depends(get_db),
     ):
         enforce_rate_limit(request, principal)
+        set_tenant_context(session, principal.tenant_id)
         if idempotency_key is not None and (not 8 <= len(idempotency_key) <= 128 or not re.fullmatch(r"[A-Za-z0-9._:-]+", idempotency_key)):
             raise HTTPException(400, "invalid_idempotency_key")
         try:
