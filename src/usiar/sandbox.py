@@ -64,7 +64,13 @@ class DockerSandbox:
         self.memory = memory
         self.cpus = cpus
 
-    def run(\n        self,\n        project_root: str | Path,\n        command: Sequence[str],\n        patch_text: str | None = None,\n        cancel_check: Callable[[], bool] | None = None,\n    ) -> SandboxResult:
+    def run(
+        self,
+        project_root: str | Path,
+        command: Sequence[str],
+        patch_text: str | None = None,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> SandboxResult:
         if isinstance(command, (str, bytes)) or not command or any(not isinstance(part, str) or "\x00" in part for part in command):
             raise ValueError("command must be a non-empty argv sequence")
         if patch_text is not None:
