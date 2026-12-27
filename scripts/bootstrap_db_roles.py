@@ -50,17 +50,41 @@ def main() -> int:
             cursor.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(connection.info.dbname), sql.Identifier(dispatcher_user)))
             cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(app_user)))
             cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(dispatcher_user)))
-            cursor.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}").format(sql.Identifier(app_user)))
-            cursor.execute(sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(sql.Identifier(app_user)))
-            cursor.execute(sql.SQL("ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}").format(sql.Identifier(owner), sql.Identifier(app_user)))
-            cursor.execute(sql.SQL("ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {}").format(sql.Identifier(owner), sql.Identifier(app_user)))
-
-            cursor.execute("SELECT to_regclass('public.outbox_events')")
-            if cursor.fetchone()[0] is not None:
-                cursor.execute(sql.SQL("REVOKE SELECT, UPDATE, DELETE ON TABLE outbox_events FROM {}").format(sql.Identifier(app_user)))
-                cursor.execute(sql.SQL("GRANT INSERT ON TABLE outbox_events TO {}").format(sql.Identifier(app_user)))
-                cursor.execute(sql.SQL("GRANT SELECT (created_at) ON TABLE outbox_events TO {}").format(sql.Identifier(app_user)))
-                cursor.execute(sql.SQL("GRANT SELECT, UPDATE ON TABLE outbox_events TO {}").format(sql.Identifier(dispatcher_user)))
+            cursor.execute(sql.SQL("REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM {}").format(sql.Identifier(app_user)))
+            cursor.execute(sql.SQL("REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM {}").format(sql.Identifier(dispatcher_user)))
+            cursor.execute(sql.SQL("REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM {}").format(sql.Identifier(app_user)))
+            grants = {
+                "tenants": ("GRANT SELECT ON TABLE tenants TO " + app_user,),
+                "api_keys": (
+                    "GRANT SELECT ON TABLE api_keys TO " + app_user,
+                    "GRANT UPDATE (active, last_used_at) ON TABLE api_keys TO " + app_user,
+                ),
+                "projects": (
+                    "GRANT SELECT, INSERT ON TABLE projects TO " + app_user,
+                    "GRANT SELECT (created_at) ON TABLE projects TO " + app_user,
+                ),
+                "research_jobs": (
+                    "GRANT SELECT, INSERT, UPDATE ON TABLE research_jobs TO " + app_user,
+                    "GRANT SELECT (created_at, updated_at) ON TABLE research_jobs TO " + app_user,
+                ),
+                "audit_events": (
+                    "GRANT INSERT ON TABLE audit_events TO " + app_user,
+                    "GRANT SELECT (created_at) ON TABLE audit_events TO " + app_user,
+                ),
+                "knowledge_patterns": (
+                    "GRANT SELECT, INSERT, UPDATE ON TABLE knowledge_patterns TO " + app_user,
+                ),
+                "outbox_events": (
+                    "GRANT INSERT ON TABLE outbox_events TO " + app_user,
+                    "GRANT SELECT (created_at) ON TABLE outbox_events TO " + app_user,
+                    "GRANT SELECT, UPDATE ON TABLE outbox_events TO " + dispatcher_user,
+                ),
+            }
+            for table, statements in grants.items():
+                cursor.execute("SELECT to_regclass(%s)", ("public." + table,))
+                if cursor.fetchone()[0] is not None:
+                    for statement in statements:
+                        cursor.execute(statement)
     print("Restricted PostgreSQL roles are ready.")
     return 0
 
