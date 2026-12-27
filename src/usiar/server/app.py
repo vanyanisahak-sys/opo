@@ -424,8 +424,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             project = session.scalar(select(Project).where(Project.id == body.project_id, Project.tenant_id == principal.tenant_id, Project.status == "ready"))
             if project is None:
                 raise HTTPException(404, "project_not_found")
+        trace_context = {}
+        if settings.otel_enabled:
+            from opentelemetry.propagate import inject
+            inject(trace_context)
         payload = {
             "case": body.case,
+            "trace_context": trace_context,
             "include_source_context": body.include_source_context,
             "verification_image": body.verification_image,
             "verification_command": body.verification_command,
