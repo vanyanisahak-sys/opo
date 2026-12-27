@@ -20,7 +20,7 @@ from ..contracts import ProblemCase
 from ..engine import ResearchEngine
 from .audit import record_event
 from .config import Settings
-from .db import build_engine, build_session_factory
+from .db import build_engine, build_session_factory, set_tenant_context
 from .knowledge import PostgresKnowledgeStore
 from .models import Project, ResearchJob
 from .observability import JOBS_COMPLETED, WORKER_DURATION
@@ -41,17 +41,19 @@ def _load_project(settings: Settings, artifacts: ArtifactStore, project: Project
     return destination
 
 
-def process_research_job(job_id: str) -> dict[str, Any]:
+def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
     settings = Settings()
     engine = build_engine(settings)
     factory = build_session_factory(engine)
     artifacts = ArtifactStore(settings)
     job_uuid = uuid.UUID(job_id)
+    tenant_uuid = uuid.UUID(tenant_id)
     started = time.monotonic()
     current = get_current_job()
     try:
         with factory.begin() as session:
-            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid).with_for_update())
+            set_tenant_context(session, tenant_uuid)
+            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid, ResearchJob.tenant_id == tenant_uuid).with_for_update())
             if job is None:
                 return {"status": "missing"}
             if job.status == "cancelled" or job.cancel_requested:
@@ -68,6 +70,7 @@ def process_research_job(job_id: str) -> dict[str, Any]:
             project_id = job.project_id
             record_event(session, tenant_id, "research.started", "research_job", str(job.id))
         with factory() as session:
+            set_tenant_context(session, tenant_uuid)
             project_root = None
             if project_id:
                 project = session.scalar(select(Project).where(Project.id == project_id, Project.tenant_id == tenant_id, Project.status == "ready"))
@@ -97,7 +100,8 @@ def process_research_job(job_id: str) -> dict[str, Any]:
                 result = report.to_dict()
             session.commit()
         with factory.begin() as session:
-            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid).with_for_update())
+            set_tenant_context(session, tenant_uuid)
+            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid, ResearchJob.tenant_id == tenant_uuid).with_for_update())
             if job is None:
                 return {"status": "missing"}
             if job.cancel_requested:
