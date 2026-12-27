@@ -30,6 +30,9 @@ def main(argv: list[str] | None = None) -> int:
     key.add_argument("--name", required=True)
     key.add_argument("--scopes", required=True)
     key.add_argument("--ttl-days", type=int, default=90)
+    revoke = sub.add_parser("revoke-key")
+    revoke.add_argument("--tenant", required=True)
+    revoke.add_argument("--prefix", required=True)
     args = parser.parse_args(argv)
     settings = Settings()
     if settings.environment == "production" and len(settings.api_key_pepper.get_secret_value().encode()) < 32:
@@ -45,8 +48,18 @@ def main(argv: list[str] | None = None) -> int:
                 tenant = session.scalar(select(Tenant).where(Tenant.slug == args.tenant, Tenant.active.is_(True)))
                 if tenant is None:
                     raise SystemExit("tenant not found or inactive")
-                record, raw = issue_api_key(session, settings, tenant.id, args.name, [x.strip() for x in args.scopes.split(",") if x.strip()], args.ttl_days)
-                print(json.dumps({"key_id": str(record.id), "prefix": record.prefix, "api_key": raw, "scopes": record.scopes, "warning": "plaintext key shown once; do not log or commit it"}))
+                if args.command == "issue-key":
+                    record, raw = issue_api_key(session, settings, tenant.id, args.name, [x.strip() for x in args.scopes.split(",") if x.strip()], args.ttl_days)
+                    print(json.dumps({"key_id": str(record.id), "prefix": record.prefix, "api_key": raw, "scopes": record.scopes, "warning": "plaintext key shown once; do not log or commit it"}))
+                else:
+                    record = session.scalar(select(__import__("usiar.server.models", fromlist=["APIKey"]).APIKey).where(
+                        __import__("usiar.server.models", fromlist=["APIKey"]).APIKey.tenant_id == tenant.id,
+                        __import__("usiar.server.models", fromlist=["APIKey"]).APIKey.prefix == args.prefix,
+                    ))
+                    if record is None:
+                        raise SystemExit("API key not found")
+                    record.active = False
+                    print(json.dumps({"key_id": str(record.id), "prefix": record.prefix, "active": False}))
     finally:
         engine.dispose()
     return 0
