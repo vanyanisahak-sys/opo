@@ -47,9 +47,20 @@ def safe_extract_project(archive_path: Path, destination: Path, settings: Settin
             posix = PurePosixPath(raw)
             if posix.is_absolute() or any(part in {"..", ".git"} for part in posix.parts):
                 raise ArchiveRejected("archive contains an absolute or protected path")
-            normalized = posix.as_posix().lstrip("./")
-            if not normalized or normalized == ".":
+            normalized = "/".join(part for part in posix.parts if part not in {"", "."})
+            if not normalized:
                 continue
+            components = [part.lower() for part in PurePosixPath(normalized).parts]
+            sensitive_names = {
+                ".env", ".npmrc", ".pypirc", ".netrc", ".git-credentials",
+                "id_rsa", "id_ed25519", "credentials.json", "secrets.json",
+                "service-account.json", "auth.json",
+            }
+            sensitive_dirs = {".ssh", ".aws", ".azure", ".kube", ".gnupg", ".docker"}
+            if any(part in sensitive_names or part.startswith(".env.") or part in sensitive_dirs for part in components):
+                raise ArchiveRejected("archive contains a credential or private configuration path")
+            if normalized.lower().endswith((".pem", ".key", ".p12", ".pfx")):
+                raise ArchiveRejected("archive contains a private key or certificate file")
             if normalized in seen:
                 raise ArchiveRejected("archive contains duplicate paths")
             seen.add(normalized)
