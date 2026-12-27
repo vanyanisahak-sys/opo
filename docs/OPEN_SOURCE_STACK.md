@@ -7,8 +7,9 @@ USIAR should reuse mature specialist tools rather than reimplement parsers, anal
 | Multi-language parsing | [Tree-sitter](https://github.com/tree-sitter/tree-sitter) | Project indexer / structural facts | Extension point only |
 | Symbol and reference index | [SCIP](https://github.com/sourcegraph/scip) | Project indexer | Extension point only |
 | Code property graphs / data flow | [Joern](https://github.com/joernio/joern) | Project indexer / evidence source | Extension point only |
-| Static analysis and security rules | [Semgrep](https://github.com/semgrep/semgrep) | Detector | Extension point only |
+| Static analysis and security rules | [Semgrep](https://github.com/semgrep/semgrep), [CodeQL](https://github.com/github/codeql) | Emit SARIF reports; imported by built-in adapter | SARIF 2.1.0 ingestion implemented; scanner execution remains external |
 | Dependency vulnerability intelligence | [OSV-Scanner](https://github.com/google/osv-scanner) | Detector / advisory evidence | Extension point only |
+| Static-analysis result interchange | [SARIF 2.1.0](https://sarifweb.azurewebsites.net/) | Built-in SARIF detector | Implemented; report import only |
 | Traces, metrics, logs | [OpenTelemetry](https://github.com/open-telemetry) | Runtime evidence ingestion | Domain contract only |
 | Property-based testing | [Hypothesis](https://github.com/HypothesisWorks/hypothesis) | Experiment runner / test generator | Planned |
 | Coverage-guided fuzzing | [AFL++](https://github.com/AFLplusplus/AFLplusplus) | Experiment runner | Planned |
