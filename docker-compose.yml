@@ -169,7 +169,7 @@ services:
       USIAR_SERVICE_NAME: usiar-api
       USIAR_DATABASE_URL: postgresql+psycopg://usiar_app:${POSTGRES_RUNTIME_PASSWORD}@postgres:5432/${POSTGRES_DB:-usiar}
       USIAR_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-      USIAR_OBJECT_STORE_ENDPOINT: http://minio:9000
+      USIAR_OBJECT_STORE_ENDPOINT: http://s3mock:9090
       USIAR_OBJECT_STORE_REGION: ${USIAR_OBJECT_STORE_REGION:-us-east-1}
       USIAR_OBJECT_STORE_BUCKET: usiar-artifacts
       USIAR_OBJECT_STORE_ACCESS_KEY: ${USIAR_OBJECT_STORE_ACCESS_KEY:?Set USIAR_OBJECT_STORE_ACCESS_KEY in .env}
@@ -214,7 +214,7 @@ services:
       USIAR_SERVICE_NAME: usiar-worker
       USIAR_DATABASE_URL: postgresql+psycopg://usiar_app:${POSTGRES_RUNTIME_PASSWORD}@postgres:5432/${POSTGRES_DB:-usiar}
       USIAR_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
-      USIAR_OBJECT_STORE_ENDPOINT: http://minio:9000
+      USIAR_OBJECT_STORE_ENDPOINT: http://s3mock:9090
       USIAR_OBJECT_STORE_REGION: ${USIAR_OBJECT_STORE_REGION:-us-east-1}
       USIAR_OBJECT_STORE_BUCKET: usiar-artifacts
       USIAR_OBJECT_STORE_ACCESS_KEY: ${USIAR_OBJECT_STORE_ACCESS_KEY:?Set USIAR_OBJECT_STORE_ACCESS_KEY in .env}
@@ -250,7 +250,7 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-      minio-init:
+      object-store-init:
         condition: service_completed_successfully
     networks: [data, observability]
 
@@ -263,7 +263,7 @@ services:
       USIAR_SERVICE_NAME: usiar-dispatcher
       USIAR_API_KEY_PEPPER: ${USIAR_API_KEY_PEPPER:?Set USIAR_API_KEY_PEPPER in .env}
       USIAR_METRICS_TOKEN: ${USIAR_METRICS_TOKEN:?Set USIAR_METRICS_TOKEN in .env}
-      USIAR_OBJECT_STORE_ENDPOINT: ${USIAR_OBJECT_STORE_ENDPOINT:-http://minio:9000}
+      USIAR_OBJECT_STORE_ENDPOINT: ${USIAR_OBJECT_STORE_ENDPOINT:-http://s3mock:9090}
       USIAR_OBJECT_STORE_ACCESS_KEY: ${USIAR_OBJECT_STORE_ACCESS_KEY:?Set USIAR_OBJECT_STORE_ACCESS_KEY in .env}
       USIAR_OBJECT_STORE_SECRET_KEY: ${USIAR_OBJECT_STORE_SECRET_KEY:?Set USIAR_OBJECT_STORE_SECRET_KEY in .env}
       USIAR_OBJECT_STORE_SECURE: ${USIAR_OBJECT_STORE_SECURE:-false}
