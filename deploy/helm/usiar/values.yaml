@@ -6,6 +6,9 @@ replicaCount:
 image:
   repository: ghcr.io/vanyanisahak-sys/opo
   tag: "0.1.0"
+  # Production releases set this to the OCI index digest. If non-empty it
+  # takes precedence over tag, ensuring every pod runs the exact attested image.
+  digest: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
 
