@@ -177,8 +177,10 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             self.assertEqual(again.json()["id"], first["id"])
             forbidden = client.get(f"/v1/research-jobs/{first['id']}", headers={"Authorization": f"Bearer {key_b}"})
             self.assertEqual(forbidden.status_code, 404)
-        with self.factory() as session:
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant_a.id)
             self.assertEqual(session.scalar(select(ResearchJob).where(ResearchJob.id == uuid.UUID(first["id"]))).status, "queued")
+        with self.factory() as session:
             self.assertEqual(len(session.scalars(select(OutboxEvent).where(OutboxEvent.aggregate_id == uuid.UUID(first["id"]))).all()), 1)
 
 
