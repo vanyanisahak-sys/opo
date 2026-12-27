@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from redis import Redis
 from rq import Queue
 from rq.exceptions import DuplicateJobError
-from rq.retry import Retry
+from rq import Retry
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
