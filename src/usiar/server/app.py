@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import re
 import tempfile
 import time
@@ -22,6 +23,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from redis import Redis
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.middleware.cors import CORSMiddleware
@@ -32,12 +34,13 @@ from .audit import record_event
 from .auth import Principal, authenticate_api_key
 from .config import Settings, get_settings
 from .db import build_engine, build_session_factory, set_tenant_context
-from .models import APIKey, KnowledgePattern, OutboxEvent, Project, ResearchJob
+from .models import APIKey, KnowledgePattern, OutboxEvent, Project, ResearchJob, RuntimeEvent
 from .observability import HTTP_LATENCY, HTTP_REQUESTS, JOBS_SUBMITTED, configure_logging, configure_tracing, request_id
 from .rate_limit import RateLimitExceeded, RedisRateLimiter
-from .schemas import JobResponse, KnowledgeReview, ProjectResponse, ResearchSubmission
+from .schemas import JobResponse, KnowledgeReview, ProjectResponse, ResearchSubmission, TelemetryBatch, TelemetryIngestResponse
 from .storage import ArtifactStore
 from .archive import ArchiveRejected, calculate_sha256, safe_extract_project
+from ..project import redact_secrets
 
 logger = structlog.get_logger(__name__)
 bearer = HTTPBearer(auto_error=False)
@@ -321,6 +324,74 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if project is None:
             raise HTTPException(404, "project_not_found")
         return ProjectResponse.model_validate(project, from_attributes=True)
+
+    @app.post("/v1/telemetry/events", response_model=TelemetryIngestResponse, status_code=202)
+    def ingest_telemetry(
+        body: TelemetryBatch,
+        request: Request,
+        principal: Principal = Depends(require_scope("telemetry:write")),
+        session: Session = Depends(get_db),
+    ):
+        enforce_rate_limit(request, principal)
+        if body.project_id is not None:
+            project = session.scalar(select(Project).where(
+                Project.id == body.project_id,
+                Project.tenant_id == principal.tenant_id,
+                Project.status == "ready",
+            ))
+            if project is None:
+                raise HTTPException(404, "project_not_found")
+        values = []
+        for event in body.events:
+            safe_attributes = {}
+            for key, value in event.attributes.items():
+                normalized_key = str(key)[:100]
+                lowered = normalized_key.lower()
+                if any(marker in lowered for marker in ("password", "secret", "token", "authorization", "cookie", "credential", "api_key", "private_key")):
+                    safe_attributes[normalized_key] = "[REDACTED]"
+                elif isinstance(value, str):
+                    safe_attributes[normalized_key] = redact_secrets(value)[:2000]
+                elif isinstance(value, (bool, int, float)) or value is None:
+                    safe_attributes[normalized_key] = value
+                else:
+                    encoded = json.dumps(value, ensure_ascii=False, default=str)
+                    safe_attributes[normalized_key] = redact_secrets(encoded)[:2000]
+            event_seed = (
+                str(event.event_id) if event.event_id else
+                json.dumps({
+                    "time": event.occurred_at.isoformat(), "service": event.service_name,
+                    "type": event.event_type, "severity": event.severity,
+                    "message": event.message, "trace_id": event.trace_id, "span_id": event.span_id,
+                }, sort_keys=True)
+            )
+            event_key = hashlib.sha256(
+                f"{principal.tenant_id}|{body.project_id}|{event_seed}".encode()
+            ).hexdigest()
+            occurred_at = event.occurred_at.astimezone(__import__("datetime").timezone.utc)
+            values.append({
+                "tenant_id": principal.tenant_id,
+                "project_id": body.project_id,
+                "event_key": event_key,
+                "occurred_at": occurred_at,
+                "service_name": event.service_name,
+                "event_type": event.event_type,
+                "severity": event.severity,
+                "message": redact_secrets(event.message),
+                "trace_id": event.trace_id,
+                "span_id": event.span_id,
+                "attributes": safe_attributes,
+            })
+        statement = pg_insert(RuntimeEvent).values(values).on_conflict_do_nothing(
+            index_elements=[RuntimeEvent.tenant_id, RuntimeEvent.event_key]
+        )
+        inserted = session.execute(statement).rowcount or 0
+        duplicate_count = len(values) - inserted
+        record_event(
+            session, principal.tenant_id, "telemetry.ingested", "runtime_event_batch",
+            None, principal.key_id, {"accepted": inserted, "duplicates": duplicate_count, "project_id": str(body.project_id) if body.project_id else None},
+        )
+        session.commit()
+        return TelemetryIngestResponse(accepted=inserted, duplicates=duplicate_count)
 
     @app.post("/v1/research-jobs", response_model=JobResponse, status_code=202)
     def submit_research(
