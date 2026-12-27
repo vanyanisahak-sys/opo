@@ -15,6 +15,9 @@ dependencies = []
 [project.scripts]
 usiar = "usiar.cli:main"
 
+[project.entry-points."usiar.detectors"]
+sarif = "usiar.adapters.sarif:SarifDetector"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
