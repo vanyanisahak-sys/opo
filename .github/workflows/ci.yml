@@ -72,6 +72,10 @@ jobs:
         run: python scripts/bootstrap_db_roles.py
       - name: Apply database migrations
         run: alembic upgrade head
+      - name: Verify upgrade from the previous production schema
+        run: |
+          alembic downgrade 0003_outbox_select_policy
+          alembic upgrade head
       - name: Apply post-migration role grants
         run: python scripts/bootstrap_db_roles.py
       - name: Unit and PostgreSQL integration tests
