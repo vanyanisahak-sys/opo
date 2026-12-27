@@ -21,12 +21,13 @@ from sqlalchemy.orm import sessionmaker
 from .config import Settings
 from .db import build_engine, build_session_factory
 from .models import OutboxEvent
-from .observability import OUTBOX_FAILED, OUTBOX_PUBLISHED
+from .observability import OUTBOX_BATCH_SIZE, OUTBOX_DISPATCH_DURATION, OUTBOX_FAILED, OUTBOX_PUBLISHED
 
 logger = logging.getLogger("usiar.outbox")
 
 
 def dispatch_once(factory: sessionmaker, redis_client: Redis, settings: Settings, batch_size: int = 25) -> int:
+    started = time.monotonic()
     published = 0
     queue = Queue("usiar:research", connection=redis_client, default_timeout=settings.job_timeout_seconds)
     with factory.begin() as session:
@@ -34,6 +35,7 @@ def dispatch_once(factory: sessionmaker, redis_client: Redis, settings: Settings
             select(OutboxEvent).where(OutboxEvent.published_at.is_(None))
             .order_by(OutboxEvent.created_at).with_for_update(skip_locked=True).limit(batch_size)
         ).all()
+        OUTBOX_BATCH_SIZE.observe(len(events))
         for event in events:
             try:
                 if event.topic != "research.requested":
@@ -64,6 +66,7 @@ def dispatch_once(factory: sessionmaker, redis_client: Redis, settings: Settings
                 event.last_error = type(exc).__name__
                 OUTBOX_FAILED.inc()
                 logger.exception("outbox_dispatch_failed", extra={"outbox_id": str(event.id)})
+    OUTBOX_DISPATCH_DURATION.observe(time.monotonic() - started)
     return published
 
 
