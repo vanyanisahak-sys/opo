@@ -109,3 +109,12 @@ jobs:
             --set networkPolicy.externalEgressRules[0].ports[0].port=443 \
             > /tmp/usiar-rendered-ingress.yaml
           test -s /tmp/usiar-rendered-ingress.yaml
+      - name: Verify immutable digest image rendering
+        run: |
+          DIGEST="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          helm template usiar deploy/helm/usiar \
+            --namespace usiar-system \
+            --set-string image.digest="$DIGEST" \
+            > /tmp/usiar-rendered-digest.yaml
+          grep -F "image: ghcr.io/vanyanisahak-sys/opo@$DIGEST" /tmp/usiar-rendered-digest.yaml
+
