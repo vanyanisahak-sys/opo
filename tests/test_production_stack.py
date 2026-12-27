@@ -225,34 +225,66 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             self.assertEqual(events_b[0].tenant_id, tenant_b.id)
 
     def test_runtime_role_can_insert_tenant_scoped_outbox_event(self):
-        tenant = self._tenant("outbox-rls-" + uuid.uuid4().hex[:8])
-        payload = {"job_id": str(uuid.uuid4()), "tenant_id": str(tenant.id)}
+        tenant_a = self._tenant("outbox-rls-" + uuid.uuid4().hex[:8])
+        tenant_b = self._tenant("outbox-hidden-" + uuid.uuid4().hex[:8])
+        payload_a = {"job_id": str(uuid.uuid4()), "tenant_id": str(tenant_a.id)}
+        payload_b = {"job_id": str(uuid.uuid4()), "tenant_id": str(tenant_b.id)}
         with self.factory.begin() as session:
-            set_tenant_context(session, tenant.id)
+            set_tenant_context(session, tenant_a.id)
             from sqlalchemy import text
             identity = session.execute(text(
                 "SELECT current_user, current_setting('usiar.tenant_id', true), "
                 "(CAST(:payload AS jsonb)->>'tenant_id')"
-            ), {"payload": __import__("json").dumps(payload)}).one()
+            ), {"payload": __import__("json").dumps(payload_a)}).one()
             self.assertEqual(identity[0], "usiar_app")
-            self.assertEqual(identity[1], str(tenant.id))
-            self.assertEqual(identity[2], str(tenant.id))
+            self.assertEqual(identity[1], str(tenant_a.id))
+            self.assertEqual(identity[2], str(tenant_a.id))
+
             diagnostics = session.execute(text(
                 "SELECT "
                 "has_table_privilege(current_user, 'outbox_events', 'INSERT'), "
                 "has_column_privilege(current_user, 'outbox_events', 'tenant_id', 'SELECT'), "
+                "has_column_privilege(current_user, 'outbox_events', 'created_at', 'SELECT'), "
+                "has_column_privilege(current_user, 'outbox_events', 'payload', 'SELECT'), "
                 "CAST(:tenant_id AS uuid) = NULLIF(current_setting('usiar.tenant_id', true), '')::uuid, "
                 "(SELECT string_agg(policyname || ':' || cmd || ':' || array_to_string(roles, ','), '|') "
                 " FROM pg_policies WHERE tablename = 'outbox_events')"
-            ), {"tenant_id": str(tenant.id)}).one()
+            ), {"tenant_id": str(tenant_a.id)}).one()
             self.assertTrue(diagnostics[0], f"INSERT privilege missing: {diagnostics}")
             self.assertTrue(diagnostics[1], f"tenant_id column SELECT privilege missing: {diagnostics}")
-            self.assertTrue(diagnostics[2], f"outbox WITH CHECK expression does not match tenant context: {diagnostics}")
-            self.assertIn("application_outbox_insert:INSERT:usiar_app", diagnostics[3] or "", f"outbox policy missing: {diagnostics}")
-            event = OutboxEvent(tenant_id=tenant.id, topic="test.rls", aggregate_id=uuid.uuid4(), payload=payload)
-            session.add(event)
+            self.assertTrue(diagnostics[2], f"created_at column SELECT privilege missing: {diagnostics}")
+            self.assertFalse(diagnostics[3], f"application role must not read outbox payload: {diagnostics}")
+            self.assertTrue(diagnostics[4], f"outbox WITH CHECK expression does not match tenant context: {diagnostics}")
+            self.assertIn("application_outbox_insert:INSERT:usiar_app", diagnostics[5] or "", f"outbox INSERT policy missing: {diagnostics}")
+            self.assertIn("application_outbox_select:SELECT:usiar_app", diagnostics[5] or "", f"outbox SELECT policy missing: {diagnostics}")
+
+            event_a = OutboxEvent(
+                tenant_id=tenant_a.id,
+                topic="test.rls",
+                aggregate_id=uuid.uuid4(),
+                payload=payload_a,
+            )
+            session.add(event_a)
             session.flush()
-            self.assertIsNotNone(event.id)
+            self.assertIsNotNone(event_a.id)
+
+            # The same role may create another tenant's row only after the
+            # transaction-local context changes to that tenant. When the
+            # context returns to tenant A, tenant B's metadata stays invisible.
+            set_tenant_context(session, tenant_b.id)
+            session.add(OutboxEvent(
+                tenant_id=tenant_b.id,
+                topic="test.other-tenant",
+                aggregate_id=uuid.uuid4(),
+                payload=payload_b,
+            ))
+            session.flush()
+
+            set_tenant_context(session, tenant_a.id)
+            visible = session.execute(
+                select(OutboxEvent.tenant_id, OutboxEvent.created_at)
+            ).all()
+            self.assertEqual([row.tenant_id for row in visible], [tenant_a.id])
 
     def test_outbox_rls_rejects_cross_tenant_insert(self):
         tenant_a = self._tenant("outbox-a-" + uuid.uuid4().hex[:8])
