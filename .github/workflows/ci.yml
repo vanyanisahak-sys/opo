@@ -60,6 +60,11 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Compile
         run: python -m compileall -q src tests
+      - name: Validate full-stack Compose configuration
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          rm .env
       - name: Create restricted PostgreSQL runtime roles
         run: python scripts/bootstrap_db_roles.py
       - name: Apply database migrations
