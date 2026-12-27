@@ -12,7 +12,7 @@ The long-term project model combines:
 2. **Behavioral/causal graph** — events, traces, state transitions, inputs, outputs, temporal relations, observed side effects and candidate causes.
 3. **Specification graph** — user-visible contracts, invariants, authorization rules, safety properties, performance objectives, compatibility requirements and operational constraints.
 
-The initial implementation profiles file and manifest structure, offers an explicitly opt-in ranked and redacted source excerpt retriever, and exposes trusted entry-point plugin groups for detectors, indexers, retrievers, experiment runners and verifiers. It does not claim to have built semantic or causal graphs yet. Planned adapters include Tree-sitter/SCIP/Joern for structural facts and OpenTelemetry for runtime evidence.
+The initial implementation profiles file and manifest structure, offers an explicitly opt-in ranked and redacted source excerpt retriever, imports SARIF 2.1.0 findings through a built-in detector, and exposes trusted entry-point plugin groups for detectors, indexers, retrievers, experiment runners and verifiers. It does not claim to have built semantic or causal graphs yet. Planned adapters include Tree-sitter/SCIP/Joern for structural facts and OpenTelemetry for runtime evidence.
 
 ## 3. Research pipeline
 
