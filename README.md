@@ -33,7 +33,7 @@ Source text is never sent to models unless `--include-source-context` is explici
 
 ```bash
 usiar profile PATH
-usiar research CASE.json [--project PATH] [--include-source-context]
+usiar research CASE.json [--project PATH] [--include-source-context] [--verify-image IMAGE --test-argv-json '["pytest","-q"]']
 usiar knowledge add PATTERN.json
 usiar knowledge search TEXT [--verified-only]
 usiar serve --host 127.0.0.1 --port 8765
