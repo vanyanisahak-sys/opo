@@ -16,7 +16,7 @@ from sqlalchemy import select
 from .auth import create_tenant, issue_api_key
 from .config import Settings
 from .db import build_engine, build_session_factory
-from .models import Tenant
+from .models import APIKey, Tenant
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -52,9 +52,9 @@ def main(argv: list[str] | None = None) -> int:
                     record, raw = issue_api_key(session, settings, tenant.id, args.name, [x.strip() for x in args.scopes.split(",") if x.strip()], args.ttl_days)
                     print(json.dumps({"key_id": str(record.id), "prefix": record.prefix, "api_key": raw, "scopes": record.scopes, "warning": "plaintext key shown once; do not log or commit it"}))
                 else:
-                    record = session.scalar(select(__import__("usiar.server.models", fromlist=["APIKey"]).APIKey).where(
-                        __import__("usiar.server.models", fromlist=["APIKey"]).APIKey.tenant_id == tenant.id,
-                        __import__("usiar.server.models", fromlist=["APIKey"]).APIKey.prefix == args.prefix,
+                    record = session.scalar(select(APIKey).where(
+                        APIKey.tenant_id == tenant.id,
+                        APIKey.prefix == args.prefix,
                     ))
                     if record is None:
                         raise SystemExit("API key not found")
