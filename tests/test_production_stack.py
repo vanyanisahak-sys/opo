@@ -460,6 +460,69 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             self.assertEqual(session.scalar(select(ResearchJob.id).where(ResearchJob.tenant_id == tenant.id).limit(1)), None)
 
 
+    def test_project_upload_stores_verified_archive_in_object_storage(self):
+        settings = Settings(
+            environment="test",
+            database_url=DATABASE_URL,
+            redis_url=os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"),
+            object_store_endpoint="http://localhost:9000",
+            object_store_region="us-east-1",
+            object_store_bucket="usiar-tests",
+            object_store_access_key=SecretStr("test-access"),
+            object_store_secret_key=SecretStr("test-secret"),
+            object_store_secure=False,
+            api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
+        )
+        tenant = self._tenant("upload-" + uuid.uuid4().hex[:8])
+        with self.admin_factory.begin() as session:
+            _, raw_key = issue_api_key(
+                session, settings, tenant.id, "project-uploader",
+                ["projects:read", "projects:write"],
+            )
+        source_bytes = b"# Sample project\nprint('hello from USIAR upload test')\n"
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+            item = tarfile.TarInfo("README.md")
+            item.size = len(source_bytes)
+            tar.addfile(item, io.BytesIO(source_bytes))
+        archive.seek(0)
+
+        app = create_app(settings)
+        with TestClient(app) as client:
+            headers = {
+                "Authorization": f"Bearer {raw_key}",
+                "X-Project-Name": "integration-upload",
+            }
+            response = client.post(
+                "/v1/projects",
+                headers=headers,
+                files={"upload": ("source.tar.gz", archive.getvalue(), "application/gzip")},
+            )
+            self.assertEqual(response.status_code, 201, response.text)
+            project_data = response.json()
+            self.assertEqual(project_data["artifact_sha256"], __import__("hashlib").sha256(archive.getvalue()).hexdigest())
+            read_back = client.get(
+                f"/v1/projects/{project_data['id']}",
+                headers={"Authorization": f"Bearer {raw_key}"},
+            )
+            self.assertEqual(read_back.status_code, 200, read_back.text)
+            self.assertEqual(read_back.json()["id"], project_data["id"])
+
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant.id)
+            project = session.scalar(select(Project).where(Project.id == uuid.UUID(project_data["id"])))
+            self.assertIsNotNone(project)
+            object_key = project.artifact_key
+        from boto3 import client as boto3_client
+        storage = boto3_client(
+            "s3", endpoint_url="http://localhost:9000", region_name="us-east-1",
+            aws_access_key_id="test-access", aws_secret_access_key="test-secret",
+        )
+        stored = storage.head_object(Bucket="usiar-tests", Key=object_key)
+        self.assertEqual(stored["Metadata"]["sha256"], project_data["artifact_sha256"])
+        self.assertEqual(stored["ContentLength"], len(archive.getvalue()))
+
+
 
 if __name__ == "__main__":
     unittest.main()
