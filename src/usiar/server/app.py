@@ -89,6 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.db_engine = engine
         app.state.session_factory = factory
         app.state.redis = redis_client
+        app.state.rate_limiter = RedisRateLimiter(redis_client, settings.rate_limit_per_minute)
         app.state.artifacts = artifact_store
         if settings.otel_enabled:
             configure_tracing(app, engine, settings.service_name, settings.otel_exporter_otlp_endpoint)
@@ -149,8 +150,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def enforce_rate_limit(request: Request, principal: Principal):
         try:
-            limiter = RedisRateLimiter(request.app.state.redis, settings.rate_limit_per_minute)
-            limiter.check(str(principal.tenant_id), "api")
+            request.app.state.rate_limiter.check(str(principal.tenant_id), "api")
         except RateLimitExceeded:
             raise HTTPException(429, "rate_limit_exceeded", headers={"Retry-After": "60"})
         except Exception:
@@ -305,6 +305,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             session.flush()
         except IntegrityError:
             session.rollback()
+            set_tenant_context(session, principal.tenant_id)
             existing = session.scalar(select(ResearchJob).where(
                 ResearchJob.tenant_id == principal.tenant_id,
                 ResearchJob.idempotency_key == idempotency_key,
