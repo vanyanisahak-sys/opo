@@ -33,44 +33,46 @@ services:
       retries: 20
     networks: [data]
 
-  minio:
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+  s3mock:
+    image: adobe/s3mock:5.2
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${OBJECT_STORE_ACCESS_KEY:?Set OBJECT_STORE_ACCESS_KEY in .env}
-      MINIO_ROOT_PASSWORD: ${OBJECT_STORE_SECRET_KEY:?Set OBJECT_STORE_SECRET_KEY in .env}
-    volumes:
-      - object-data:/data
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: usiar-artifacts
     networks: [data]
 
-  minio-init:
-    image: quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z
-    depends_on:
-      minio:
-        condition: service_started
+  object-store-init:
+    image: usiar:local
+    entrypoint: ["python"]
+    command:
+      - -c
+      - |
+        import boto3, os, time
+        client = boto3.client(
+            "s3",
+            endpoint_url=os.environ["USIAR_OBJECT_STORE_ENDPOINT"],
+            region_name=os.environ.get("USIAR_OBJECT_STORE_REGION", "us-east-1"),
+            aws_access_key_id=os.environ["USIAR_OBJECT_STORE_ACCESS_KEY"],
+            aws_secret_access_key=os.environ["USIAR_OBJECT_STORE_SECRET_KEY"],
+        )
+        last_error = None
+        for attempt in range(60):
+            try:
+                client.head_bucket(Bucket=os.environ["USIAR_OBJECT_STORE_BUCKET"])
+                break
+            except Exception as exc:
+                last_error = exc
+                time.sleep(2)
+        else:
+            raise SystemExit(f"S3-compatible object store did not become ready: {type(last_error).__name__}")
     environment:
-      MINIO_ROOT_USER: ${OBJECT_STORE_ACCESS_KEY:?Set OBJECT_STORE_ACCESS_KEY in .env}
-      MINIO_ROOT_PASSWORD: ${OBJECT_STORE_SECRET_KEY:?Set OBJECT_STORE_SECRET_KEY in .env}
+      USIAR_OBJECT_STORE_ENDPOINT: http://s3mock:9090
+      USIAR_OBJECT_STORE_REGION: ${USIAR_OBJECT_STORE_REGION:-us-east-1}
+      USIAR_OBJECT_STORE_BUCKET: usiar-artifacts
       USIAR_OBJECT_STORE_ACCESS_KEY: ${USIAR_OBJECT_STORE_ACCESS_KEY:?Set USIAR_OBJECT_STORE_ACCESS_KEY in .env}
       USIAR_OBJECT_STORE_SECRET_KEY: ${USIAR_OBJECT_STORE_SECRET_KEY:?Set USIAR_OBJECT_STORE_SECRET_KEY in .env}
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        set -eu
-        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
-        until mc ready local; do sleep 2; done
-        mc mb --ignore-existing local/usiar-artifacts
-        mc version enable local/usiar-artifacts
-        if ! mc admin policy info local usiar-artifacts-rw >/dev/null 2>&1; then
-          mc admin policy create local usiar-artifacts-rw /tmp/usiar-artifacts-policy.json
-        fi
-        if ! mc admin user info local "$$USIAR_OBJECT_STORE_ACCESS_KEY" >/dev/null 2>&1; then
-          mc admin user add local "$$USIAR_OBJECT_STORE_ACCESS_KEY" "$$USIAR_OBJECT_STORE_SECRET_KEY"
-        fi
-        mc admin policy attach local usiar-artifacts-rw --user "$$USIAR_OBJECT_STORE_ACCESS_KEY"
-    volumes:
-      - ./infra/minio/usiar-artifacts-policy.json:/tmp/usiar-artifacts-policy.json:ro
+    depends_on:
+      s3mock:
+        condition: service_started
     restart: "no"
     networks: [data]
 
@@ -99,7 +101,7 @@ services:
     environment:
       USIAR_ENVIRONMENT: ${USIAR_ENVIRONMENT:-development}
       USIAR_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-usiar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-usiar}
-      USIAR_OBJECT_STORE_ENDPOINT: ${USIAR_OBJECT_STORE_ENDPOINT:-http://minio:9000}
+      USIAR_OBJECT_STORE_ENDPOINT: ${USIAR_OBJECT_STORE_ENDPOINT:-http://s3mock:9090}
       USIAR_OBJECT_STORE_REGION: ${USIAR_OBJECT_STORE_REGION:-us-east-1}
       USIAR_OBJECT_STORE_BUCKET: usiar-artifacts
       USIAR_OBJECT_STORE_ACCESS_KEY: ${USIAR_OBJECT_STORE_ACCESS_KEY:?Set USIAR_OBJECT_STORE_ACCESS_KEY in .env}
@@ -194,7 +196,7 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-      minio-init:
+      object-store-init:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=3).read()"]
@@ -351,7 +353,6 @@ services:
 volumes:
   postgres-data:
   redis-data:
-  object-data:
   workspaces:
   prometheus-data:
   tempo-data:
