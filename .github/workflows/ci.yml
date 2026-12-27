@@ -57,11 +57,6 @@ jobs:
           MINIO_ROOT_PASSWORD: test-secret
         ports:
           - 9000:9000
-        options: >-
-          --health-cmd "curl -f http://localhost:9000/minio/health/ready"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 20
     strategy:
       fail-fast: false
       matrix:
