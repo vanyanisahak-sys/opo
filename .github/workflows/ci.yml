@@ -24,8 +24,8 @@ jobs:
       USIAR_REDIS_URL: redis://localhost:6379/0
       USIAR_API_KEY_PEPPER: ci-test-pepper-0123456789abcdef-0123456789abcdef
       USIAR_OBJECT_STORE_ENDPOINT: http://localhost:9090
-      USIAR_OBJECT_STORE_ACCESS_KEY: test-access
-      USIAR_OBJECT_STORE_SECRET_KEY: test-secret
+      USIAR_OBJECT_STORE_ACCESS_KEY: foo
+      USIAR_OBJECT_STORE_SECRET_KEY: bar
       USIAR_OBJECT_STORE_BUCKET: usiar-tests
     services:
       postgres:
@@ -88,7 +88,7 @@ jobs:
 
           client = boto3.client(
               "s3", endpoint_url="http://localhost:9090", region_name="us-east-1",
-              aws_access_key_id="test-access", aws_secret_access_key="test-secret",
+              aws_access_key_id="foo", aws_secret_access_key="bar",
           )
           for attempt in range(30):
               try:
