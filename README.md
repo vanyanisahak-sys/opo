@@ -2,7 +2,7 @@
 
 An extensible research-and-repair engine for **arbitrary software behavior**, not a catalogue of popular bug classes. The primary unit is a behavioral deviation: expected behavior, observed behavior, evidence, context, hypotheses, experiments, candidate solutions, and verification.
 
-**Status: research preview / executable foundation, not production-ready.** This repository provides a working local core, SQLite knowledge store, project profiler, staged multi-role research, trusted detector extension points, local HTTP API, and opt-in Docker command runner. It does not claim complete automatic repair, universal bug detection, formal correctness, or safe autonomous deployment.
+**Status: research preview / executable foundation, not production-ready.** This repository provides a working local core, SQLite knowledge store, project profiler, staged multi-role research, bounded source-context retrieval, SARIF 2.1.0 ingestion, trusted detector extension points, local HTTP API, disposable patch verification, and an opt-in Docker test runner. It does not claim complete automatic repair, universal bug detection, formal correctness, or safe autonomous deployment.
 
 ## Install and run
 
@@ -10,55 +10,55 @@ Requires Python 3.11+.
 
 ```bash
 python -m venv .venv
-. .venv/bin/activate  # Windows PowerShell: .venv\Scripts\Activate.ps1
+. .venv/bin/activate  # Windows PowerShell: .venv\\Scripts\\Activate.ps1
 pip install -e .
 usiar profile .
 usiar research examples/unknown-problem.json --db .usiar/knowledge.sqlite3
 ```
 
-Source text is never sent to models unless `--include-source-context` is explicitly passed (or `include_source_context: true` is supplied to the local API). Selected excerpts are size-bounded, relevance-ranked, and passed through best-effort secret redaction; this is not a complete secret scanner. Treat repository content as confidential and review provider data policies before enabling it.\n\nWithout a configured model, research returns `needs_model_or_more_evidence` rather than inventing a diagnosis. Configure one OpenAI-compatible endpoint with `USIAR_BASE_URL`, `USIAR_MODEL`, and optional `USIAR_API_KEY`, or configure role-specific `USIAR_EXPLORER_*`, `USIAR_THEORIST_*`, `USIAR_SKEPTIC_*`, and `USIAR_SYNTHESIZER_*` variables. Role-specific settings override generic settings. Keep credentials out of source control.
+Without a configured model, research returns `needs_model_or_more_evidence` rather than inventing a diagnosis. Configure one OpenAI-compatible endpoint with `USIAR_BASE_URL`, `USIAR_MODEL`, and optional `USIAR_API_KEY`, or configure role-specific `USIAR_EXPLORER_*`, `USIAR_THEORIST_*`, `USIAR_SKEPTIC_*`, and `USIAR_SYNTHESIZER_*` variables. Role-specific settings override generic settings. Keep credentials out of source control.
+
+Source text is never sent to models unless `--include-source-context` is explicitly passed (or `include_source_context: true` is supplied to the local API). Selected excerpts are size-bounded, relevance-ranked, and passed through best-effort secret redaction. This is not a complete secret scanner; treat repository content as confidential and review provider data policies before enabling it.
 
 ## Implemented in this preview
 
-- Open-ended behavioral-deviation case model. No fixed bug taxonomy is required.
-- Conservative project profiler. It reads file metadata, not source contents, and excludes common secret and runtime directories.
-- SQLite FTS5/lexical repair-pattern store with `proposed`, `verified`, and `rejected` trust states; AI candidates are automatically learned as `proposed`, never silently promoted.
-- Staged model workflow: explorer and theorist produce findings; skeptic challenges them; synthesizer receives both discovery results and critique.
-- Trusted Python entry-point extension groups. Only detector plugins are invoked by this preview.
-- Loopback-first local HTTP API with request-size limit and bearer-token requirement for non-loopback binding.
-- Opt-in Docker command runner using a digest-pinned image, disposable source copy, no network, unprivileged UID, dropped capabilities, and basic resource limits.
-- Unit tests and GitHub Actions CI for Python 3.11–3.13.
+- Open-ended behavioral-deviation case model; no fixed bug taxonomy is required.
+- Conservative project profiler and optional source excerpt retrieval.
+- SQLite FTS5/lexical repair-pattern store with `proposed`, `verified`, and `rejected` trust states. AI candidates are automatically learned as `proposed`, never silently promoted.
+- Staged model workflow: explorer and theorist produce findings; skeptic challenges them; synthesizer receives discovery results and critique.
+- Built-in SARIF 2.1.0 detector for importing results from external analyzers.
+- Trusted Python entry-point extension groups for detectors, indexers, retrievers, experiment runners, and verifiers.
+- Loopback-first local HTTP API.
+- Unified-diff preflight and disposable patch testing. Generated patches can be tested only when the caller supplies a digest-pinned image and explicit test argv.
+- Opt-in Docker command runner with no network, an unprivileged UID, dropped Linux capabilities, output bounds, and basic resource limits.
+- GitHub Actions CI matrix for Python 3.11–3.13.
 
 ## Commands
 
 ```bash
 usiar profile PATH
-usiar research CASE.json [--project PATH] [--include-source-context] [--verify-image IMAGE --test-argv-json '["pytest","-q"]']
+usiar research CASE.json [--project PATH] [--include-source-context]
+usiar research CASE.json --verify-image IMAGE --test-argv-json '["pytest","-q"]'
 usiar knowledge add PATTERN.json
 usiar knowledge search TEXT [--verified-only]
 usiar serve --host 127.0.0.1 --port 8765
 usiar verify-patch PATH --patch-file candidate.diff --image "python:3.13-slim@sha256:<64-hex-digest>" -- python -m unittest
+usiar sandbox-run PATH --image "python:3.13-slim@sha256:<64-hex-digest>" -- python -m unittest
 ```
 
-Docker testing is explicit and opt-in. Supply a locally available image pinned by digest:
+The Docker runner uses `--pull=never`: obtain and verify the image separately. Docker is defense-in-depth, not a hardened VM boundary; do not run hostile code on a valuable host.
 
-```bash
-usiar sandbox-run PATH --image 'python:3.13-slim@sha256:<64-hex-digest>' -- python -m unittest
-```
+## Import existing analyzer results
 
-The runner uses `--pull=never`: obtain and verify the image separately. Docker is defense-in-depth, not a hardened VM boundary; do not run hostile code on a valuable host.
+USIAR does not try to reimplement every scanner. Run trusted tools such as Semgrep or CodeQL using your own policy/configuration, export a SARIF 2.1.0 report into the project tree, then set `USIAR_SARIF_FILES=reports/security.sarif` (multiple paths may be separated by the platform path separator). USIAR imports bounded findings as untrusted evidence, preserving tool name, rule ID, level, file, line, and fingerprint metadata. It does not execute the scanner or treat a finding as a confirmed root cause.
 
 ## Model roles
 
-Each role can have a separate model and endpoint. A single configured endpoint may also serve every role. The roles are prompts and workflow stages, not proof of independent reasoning. Meaningful independent verification should use different model implementations/configurations and deterministic test or analysis tools.
+Each role can use a separate model and endpoint. A single configured endpoint may serve all roles. Role prompts are workflow stages, not proof of independent reasoning. Meaningful independent verification should use different model implementations/configurations and deterministic analysis tools.
 
 ## Local HTTP API
 
 Endpoints: `GET /health`, `GET /v1/plugins`, `POST /v1/research`, `POST /v1/knowledge/search`, and `POST /v1/knowledge/propose`. A non-loopback bind is refused unless `USIAR_API_TOKEN` is set; with a token configured, requests must use `Authorization: Bearer ...`. The built-in server is not an internet-ready production API.
-
-## Import existing analyzer results
-
-USIAR does not try to reimplement every scanner. Run trusted tools such as Semgrep or CodeQL using your own policy/configuration, export a SARIF 2.1.0 report into the project tree, then set `USIAR_SARIF_FILES=reports/security.sarif` (multiple paths may be separated by the platform path separator). USIAR imports bounded findings as untrusted evidence, preserving the tool name, rule ID, level, file, line and fingerprint metadata. It does not execute the scanner or treat a finding as a confirmed root cause.
 
 ## Extension points
 
@@ -72,6 +72,16 @@ python -m compileall -q src tests
 ```
 
 See `docs/ARCHITECTURE.md`, `docs/OPEN_SOURCE_STACK.md`, `docs/SECURITY.md`, and `docs/ROADMAP.md`. The open-source stack document distinguishes implemented integration points from planned upstream adapters.
+
+## Security boundaries and non-goals
+
+- The research command never modifies the original project tree.
+- LLM-generated shell commands are never executed.
+- Repository content, model responses, and retrieved records are untrusted input.
+- Source-context redaction is best effort and must not replace a dedicated secret scanner.
+- Candidate patches are applied only to disposable copies; passing tests is evidence, not a formal proof of correctness.
+- No repair is automatically merged or deployed.
+- Production deployment still needs hardened remote sandboxing, authentication/authorization, audit, rate and cost controls, secret management, backup/restore, and operational rollback.
 
 ## License
 
