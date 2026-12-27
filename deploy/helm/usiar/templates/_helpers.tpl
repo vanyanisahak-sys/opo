@@ -37,7 +37,15 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{- define "usiar.image" -}}
-{{- printf "%s:%s" .Values.image.repository .Values.image.tag -}}
+{{- $repository := required "image.repository must be set" .Values.image.repository -}}
+{{- if .Values.image.digest -}}
+  {{- if not (regexMatch "^sha256:[a-f0-9]{64}$" .Values.image.digest) -}}
+    {{- fail "image.digest must be sha256:<64 lowercase hexadecimal characters>" -}}
+  {{- end -}}
+  {{- printf "%s@%s" $repository .Values.image.digest -}}
+{{- else -}}
+  {{- printf "%s:%s" $repository .Values.image.tag -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "usiar.apiEnv" }}
