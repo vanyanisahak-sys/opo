@@ -237,9 +237,41 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             self.assertEqual(identity[0], "usiar_app")
             self.assertEqual(identity[1], str(tenant.id))
             self.assertEqual(identity[2], str(tenant.id))
+            diagnostics = session.execute(text("""
+                SELECT
+                    current_user AS role_name,
+                    current_setting('usiar.tenant_id', true) AS tenant_context,
+                    CAST(:tenant_id AS uuid) =
+                        NULLIF(current_setting('usiar.tenant_id', true), '')::uuid
+                        AS tenant_context_matches,
+                    has_table_privilege(current_user, 'public.outbox_events', 'INSERT')
+                        AS has_insert_privilege,
+                    row_security_active('public.outbox_events'::regclass) AS rls_active,
+                    c.relrowsecurity AS rls_enabled,
+                    c.relforcerowsecurity AS force_rls,
+                    pg_get_userbyid(c.relowner) AS table_owner,
+                    (
+                        SELECT string_agg(
+                            format('%s role=%s command=%s permissive=%s check=%s',
+                                policyname, roles, cmd, permissive,
+                                COALESCE(with_check, '<none>')),
+                            E'\\n'
+                        )
+                        FROM pg_policies
+                        WHERE schemaname = 'public' AND tablename = 'outbox_events'
+                    ) AS policies
+                FROM pg_class AS c
+                WHERE c.oid = 'public.outbox_events'::regclass
+            """), {"tenant_id": str(tenant.id)}).mappings().one()
+            self.assertTrue(diagnostics["tenant_context_matches"], repr(dict(diagnostics)))
+            self.assertTrue(diagnostics["has_insert_privilege"], repr(dict(diagnostics)))
+            self.assertTrue(diagnostics["rls_active"], repr(dict(diagnostics)))
             event = OutboxEvent(tenant_id=tenant.id, topic="test.rls", aggregate_id=uuid.uuid4(), payload=payload)
             session.add(event)
-            session.flush()
+            try:
+                session.flush()
+            except Exception as exc:
+                self.fail(f"Outbox insert failed with PostgreSQL RLS diagnostics {dict(diagnostics)!r}: {exc}")
             self.assertIsNotNone(event.id)
 
     def test_outbox_rls_rejects_cross_tenant_insert(self):
