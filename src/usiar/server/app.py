@@ -192,8 +192,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if principal is None:
             session.rollback()
             raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
-        session.commit()
-        set_tenant_context(session, principal.tenant_id)
+        # Keep the auth transaction open so transaction-local RLS context remains available.
+        # Each route reasserts the tenant context immediately before using tenant-owned rows.
         return principal
 
     def require_scope(scope: str):
@@ -338,6 +338,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session: Session = Depends(get_db),
     ):
         enforce_rate_limit(request, principal)
+        set_tenant_context(session, principal.tenant_id)
         if body.project_id is not None:
             project = session.scalar(select(Project).where(
                 Project.id == body.project_id,
@@ -474,6 +475,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session: Session = Depends(get_db),
     ):
         enforce_rate_limit(request, principal)
+        set_tenant_context(session, principal.tenant_id)
         job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_id, ResearchJob.tenant_id == principal.tenant_id))
         if job is None:
             raise HTTPException(404, "job_not_found")
@@ -487,6 +489,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session: Session = Depends(get_db),
     ):
         enforce_rate_limit(request, principal)
+        set_tenant_context(session, principal.tenant_id)
         job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_id, ResearchJob.tenant_id == principal.tenant_id).with_for_update())
         if job is None:
             raise HTTPException(404, "job_not_found")
@@ -507,6 +510,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session: Session = Depends(get_db),
     ):
         enforce_rate_limit(request, principal)
+        set_tenant_context(session, principal.tenant_id)
         key = session.scalar(select(APIKey).where(
             APIKey.id == key_id, APIKey.tenant_id == principal.tenant_id,
         ).with_for_update())
@@ -529,6 +533,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session: Session = Depends(get_db),
     ):
         enforce_rate_limit(request, principal)
+        set_tenant_context(session, principal.tenant_id)
         if not q.strip() or not 1 <= limit <= 100 or status_filter not in {"all", "verified"}:
             raise HTTPException(400, "invalid_search_parameters")
         from .knowledge import PostgresKnowledgeStore
@@ -544,6 +549,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session: Session = Depends(get_db),
     ):
         enforce_rate_limit(request, principal)
+        set_tenant_context(session, principal.tenant_id)
         pattern = session.scalar(select(KnowledgePattern).where(
             KnowledgePattern.pattern_id == pattern_id,
             KnowledgePattern.tenant_id == principal.tenant_id,
