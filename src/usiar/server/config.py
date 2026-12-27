@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -48,6 +49,20 @@ class Settings(BaseSettings):
                 raise ValueError("production requires PostgreSQL")
             if "sslmode=verify-full" not in self.database_url:
                 raise ValueError("production PostgreSQL connections must use sslmode=verify-full")
+            if role in {"usiar-api", "usiar-worker", "usiar-dispatcher"}:
+                try:
+                    redis_url = urlsplit(self.redis_url)
+                    authenticated_tls_redis = (
+                        redis_url.scheme == "rediss"
+                        and bool(redis_url.hostname)
+                        and bool(redis_url.password)
+                    )
+                except ValueError:
+                    authenticated_tls_redis = False
+                if not authenticated_tls_redis:
+                    raise ValueError(
+                        "production Redis must use an authenticated rediss:// URL"
+                    )
             if role == "usiar-api":
                 pepper = self.api_key_pepper.get_secret_value()
                 if len(pepper.encode()) < 32:
