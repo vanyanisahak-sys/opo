@@ -30,28 +30,25 @@ spec:
           image: {{ include "usiar.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["python", "scripts/bootstrap_db_roles.py"]
-          envFrom:
-            - secretRef:
-                name: {{ required "secretName must reference an externally managed Kubernetes Secret" .Values.secretName }}
           env:
             - name: USIAR_MIGRATION_DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.secretName }}
+                  name: {{ .Values.operatorSecretName }}
                   key: USIAR_MIGRATION_DATABASE_URL
             - name: USIAR_RUNTIME_DB_USER
               value: usiar_app
             - name: USIAR_RUNTIME_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.secretName }}
+                  name: {{ .Values.operatorSecretName }}
                   key: USIAR_RUNTIME_DB_PASSWORD
             - name: USIAR_DISPATCHER_DB_USER
               value: usiar_dispatcher
             - name: USIAR_DISPATCHER_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.secretName }}
+                  name: {{ .Values.operatorSecretName }}
                   key: USIAR_DISPATCHER_DB_PASSWORD
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
@@ -99,19 +96,16 @@ spec:
         - name: migration
           image: {{ include "usiar.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["sh", "-c"]
-          args: ["export USIAR_DATABASE_URL=\"$USIAR_MIGRATION_DATABASE_URL\"; alembic upgrade head"]
-          envFrom:
-            - secretRef:
-                name: {{ required "secretName must reference an externally managed Kubernetes Secret" .Values.secretName }}
+          command: ["alembic", "upgrade", "head"]
           env:
             - name: USIAR_ENVIRONMENT
               value: production
-            - name: USIAR_MIGRATION_DATABASE_URL
+            - name: USIAR_DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.secretName }}
+                  name: {{ .Values.operatorSecretName }}
                   key: USIAR_MIGRATION_DATABASE_URL
+            {{- include "usiar.commonRuntimeEnv" . | nindent 12 }}
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           resources:
@@ -159,28 +153,25 @@ spec:
           image: {{ include "usiar.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["python", "scripts/bootstrap_db_roles.py"]
-          envFrom:
-            - secretRef:
-                name: {{ required "secretName must reference an externally managed Kubernetes Secret" .Values.secretName }}
           env:
             - name: USIAR_MIGRATION_DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.secretName }}
+                  name: {{ .Values.operatorSecretName }}
                   key: USIAR_MIGRATION_DATABASE_URL
             - name: USIAR_RUNTIME_DB_USER
               value: usiar_app
             - name: USIAR_RUNTIME_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.secretName }}
+                  name: {{ .Values.operatorSecretName }}
                   key: USIAR_RUNTIME_DB_PASSWORD
             - name: USIAR_DISPATCHER_DB_USER
               value: usiar_dispatcher
             - name: USIAR_DISPATCHER_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.secretName }}
+                  name: {{ .Values.operatorSecretName }}
                   key: USIAR_DISPATCHER_DB_PASSWORD
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
