@@ -5,9 +5,9 @@ import re
 import shutil
 import subprocess
 import tempfile
-import time
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
@@ -25,6 +25,27 @@ class SandboxResult:
     command: list[str]
     note: str
     patch_applied: bool = False
+
+
+def _force_remove_container(docker: str, container_name: str) -> str | None:
+    """Ask the Docker daemon to stop and remove a timed-out workload."""
+    try:
+        cleanup = subprocess.run(
+            [docker, "rm", "--force", container_name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"Could not confirm sandbox container cleanup ({type(exc).__name__}); inspect the Docker host."
+    if cleanup.returncode == 0:
+        return "The timed-out container was force-removed."
+    detail = (cleanup.stderr or cleanup.stdout).decode(errors="replace").strip()
+    if "No such container" in detail:
+        return "The timed-out container had already exited and was removed."
+    suffix = f": {detail[:240]}" if detail else ""
+    return f"WARNING: Docker did not confirm sandbox container removal{suffix}"
 
 
 class DockerSandbox:
@@ -85,15 +106,16 @@ class DockerSandbox:
                     patched_files = apply_unified_patch(workspace, patch_text)
                 except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
                     return SandboxResult("patch_rejected", None, "", type(exc).__name__, time.monotonic() - started, list(command), "Patch could not be applied to the disposable copy; no test command was run.")
+            container_name = f"usiar-sandbox-{uuid.uuid4().hex}"
             argv = [
-                docker, "run", "--rm", "--network=none", "--read-only", "--user=65532:65532", "--env=HOME=/tmp",
+                docker, "run", "--rm", "--name", container_name, "--label", "usiar.managed=true",
+                "--network=none", "--read-only", "--user=65532:65532", "--env=HOME=/tmp",
                 "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pull=never",
                 f"--memory={self.memory}", f"--cpus={self.cpus}", "--pids-limit=256",
                 "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m", "-v", f"{workspace}:/workspace:rw",
                 "-w", "/workspace", self.image, *command,
             ]
             try:
-                # Drain output continuously while retaining only a bounded tail.
                 process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 tails = {"stdout": bytearray(), "stderr": bytearray()}
 
@@ -112,21 +134,31 @@ class DockerSandbox:
                 ]
                 for reader in readers:
                     reader.start()
+                cleanup_note = None
                 try:
                     return_code = process.wait(timeout=self.timeout_seconds)
                     status = "passed" if return_code == 0 else "failed"
                 except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+                    cleanup_note = _force_remove_container(docker, container_name)
+                    try:
+                        process.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
                     status = "timeout"
                     return_code = None
+                except BaseException:
+                    _force_remove_container(docker, container_name)
+                    process.kill()
+                    process.wait()
+                    raise
                 for reader in readers:
                     reader.join(timeout=2)
                 stdout = tails["stdout"].decode(errors="replace")
                 stderr = tails["stderr"].decode(errors="replace")
                 note = "Executed in disposable Docker container with networking disabled; host source was not modified."
                 if status == "timeout":
-                    note = "Container command exceeded the time limit; Docker CLI was terminated. Inspect the Docker host for any orphaned workload before reusing it."
+                    note = "Container command exceeded the time limit. " + (cleanup_note or "Docker cleanup was attempted; inspect the host if the daemon was unavailable.")
                 if patched_files:
                     note += f" Verified against disposable patch affecting {len(patched_files)} file(s)."
                 return SandboxResult(status, return_code, stdout, stderr, time.monotonic() - started, list(command), note, bool(patched_files))
