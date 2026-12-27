@@ -28,6 +28,7 @@ The mainline baseline has passed repository CI and the container build/scan/sign
 - [x] Dispatch jobs using the outbox_events.tenant_id column, not a tenant ID copied from JSON.
 - [x] Quarantine permanent outbox validation failures so a malformed event is not selected forever.
 - [x] Add regression tests for tenant/payload mismatch, permanent outbox quarantine and retry behavior.
+- [x] Run tenant-scoped S3 archive upload, SHA-256 metadata and API read-back integration tests against S3Mock on all supported Python versions.
 - [x] Verify metrics scrape authentication in the ServiceMonitor and alert configuration.
 - [x] Keep hosted patch verification disabled until a remote isolated sandbox exists; reject unsupported requests rather than returning misleading results.
 
