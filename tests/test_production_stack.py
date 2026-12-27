@@ -428,6 +428,38 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             queue.empty()
             redis_client.close()
 
+    def test_api_rejects_patch_verification_without_remote_sandbox(self):
+        settings = Settings(
+            environment="test",
+            database_url=DATABASE_URL,
+            redis_url=os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"),
+            object_store_endpoint="http://localhost:9000",
+            object_store_bucket="usiar-tests",
+            object_store_access_key=SecretStr("test-access"),
+            object_store_secret_key=SecretStr("test-secret"),
+            api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
+        )
+        tenant = self._tenant("sandbox-disabled-" + uuid.uuid4().hex[:8])
+        with self.admin_factory.begin() as session:
+            _, raw_key = issue_api_key(session, settings, tenant.id, "sandbox-test", ["research:write"])
+        app = create_app(settings)
+        with TestClient(app) as client:
+            response = client.post(
+                "/v1/research-jobs",
+                headers={"Authorization": f"Bearer {raw_key}"},
+                json={
+                    "case": {"title": "Verify patch safely"},
+                    "verification_image": "python:3.13-slim@sha256:" + "a" * 64,
+                    "verification_command": ["pytest", "-q"],
+                },
+            )
+            self.assertEqual(response.status_code, 501)
+            self.assertEqual(response.json().get("detail"), "remote_sandbox_runner_not_implemented")
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant.id)
+            self.assertEqual(session.scalar(select(ResearchJob.id).where(ResearchJob.tenant_id == tenant.id).limit(1)), None)
+
+
 
 if __name__ == "__main__":
     unittest.main()
