@@ -94,7 +94,7 @@ python -m unittest discover -s tests -v
 helm lint deploy/helm/usiar
 ```
 
-See [Architecture](docs/ARCHITECTURE.md), [Security model](docs/SECURITY.md), [Roadmap](docs/ROADMAP.md), [Open-source integration map](docs/OPEN_SOURCE_STACK.md), and [optional Codex PR review](docs/CODEX_REVIEW.md).
+See [Architecture](docs/ARCHITECTURE.md), [Security model](docs/SECURITY.md), [production execution plan](docs/PRODUCTION_PLAN.md), [operations runbook](docs/OPERATIONS.md), [Helm deployment guide](docs/PRODUCTION_DEPLOYMENT.md), [Roadmap](docs/ROADMAP.md), [Open-source integration map](docs/OPEN_SOURCE_STACK.md), and [optional Codex PR review](docs/CODEX_REVIEW.md).
 
 ## License
 
