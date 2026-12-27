@@ -18,6 +18,8 @@ jobs:
       USIAR_RUNTIME_DB_PASSWORD: app-ci-password
       USIAR_DISPATCHER_DB_USER: usiar_dispatcher
       USIAR_DISPATCHER_DB_PASSWORD: dispatcher-ci-password
+      USIAR_OPERATOR_DB_USER: usiar_operator
+      USIAR_OPERATOR_DB_PASSWORD: operator-ci-password
       USIAR_REDIS_URL: redis://localhost:6379/0
       USIAR_API_KEY_PEPPER: ci-test-pepper-0123456789abcdef-0123456789abcdef
       USIAR_OBJECT_STORE_ENDPOINT: http://localhost:9000
