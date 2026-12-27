@@ -10,7 +10,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 from .patching import apply_unified_patch
 
@@ -64,7 +64,7 @@ class DockerSandbox:
         self.memory = memory
         self.cpus = cpus
 
-    def run(self, project_root: str | Path, command: Sequence[str], patch_text: str | None = None) -> SandboxResult:
+    def run(\n        self,\n        project_root: str | Path,\n        command: Sequence[str],\n        patch_text: str | None = None,\n        cancel_check: Callable[[], bool] | None = None,\n    ) -> SandboxResult:
         if isinstance(command, (str, bytes)) or not command or any(not isinstance(part, str) or "\x00" in part for part in command):
             raise ValueError("command must be a non-empty argv sequence")
         if patch_text is not None:
@@ -135,27 +135,43 @@ class DockerSandbox:
                 for reader in readers:
                     reader.start()
                 cleanup_note = None
-                try:
-                    return_code = process.wait(timeout=self.timeout_seconds)
-                    status = "passed" if return_code == 0 else "failed"
-                except subprocess.TimeoutExpired:
+                status = None
+                return_code = None
+                deadline = started + self.timeout_seconds
+
+                def stop_container() -> str:
                     # First remove an already-created container. If Docker is still
-                    # processing the run request, this can race with container creation.
+                    # processing the run request, this may race with container creation.
                     first_cleanup = _force_remove_container(docker, container_name)
                     try:
                         process.wait(timeout=15)
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
-                    # Reconcile after the client can no longer create/start a
-                    # container. This closes the create-vs-rm race above.
+                    # Reconcile after the client can no longer create/start a container.
                     final_cleanup = _force_remove_container(docker, container_name)
-                    cleanup_note = (
+                    return (
                         f"Initial cleanup: {first_cleanup or 'not confirmed'} "
                         f"Final daemon check after Docker client exit: {final_cleanup or 'not confirmed'}"
                     )
-                    status = "timeout"
-                    return_code = None
+
+                try:
+                    while True:
+                        if cancel_check is not None and cancel_check():
+                            cleanup_note = stop_container()
+                            status = "cancelled"
+                            break
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            cleanup_note = stop_container()
+                            status = "timeout"
+                            break
+                        try:
+                            return_code = process.wait(timeout=min(1.0, remaining))
+                            status = "passed" if return_code == 0 else "failed"
+                            break
+                        except subprocess.TimeoutExpired:
+                            continue
                 except BaseException:
                     _force_remove_container(docker, container_name)
                     process.kill()
@@ -171,6 +187,8 @@ class DockerSandbox:
                 note = "Executed in disposable Docker container with networking disabled; host source was not modified."
                 if status == "timeout":
                     note = "Container command exceeded the time limit. " + (cleanup_note or "Docker cleanup was attempted; inspect the host if the daemon was unavailable.")
+                elif status == "cancelled":
+                    note = "Container command was cancelled on request. " + (cleanup_note or "Docker cleanup was attempted; inspect the host if the daemon was unavailable.")
                 if patched_files:
                     note += f" Verified against disposable patch affecting {len(patched_files)} file(s)."
                 return SandboxResult(status, return_code, stdout, stderr, time.monotonic() - started, list(command), note, bool(patched_files))
