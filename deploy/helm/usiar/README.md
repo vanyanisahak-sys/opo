@@ -32,6 +32,21 @@ At minimum, provide these keys:
 
 The application also needs the non-secret region, bucket, OTLP endpoint, and service settings represented by Settings. Keep model-provider credentials out of API and dispatcher pods; mount them only into the worker.
 
+## Immutable image deployment
+
+The release workflow publishes a multi-platform image with an SBOM and provenance, then signs the immutable image digest using GitHub OIDC/Cosign. For production, set `image.digest` to the exact digest from the successful release run. The chart renders `repository@sha256:...` when this value is set; it does not combine a digest and tag. The `image.tag` value is only a convenient fallback for development and CI.
+
+Example values overlay:
+
+~~~yaml
+image:
+  repository: ghcr.io/vanyanisahak-sys/opo
+  tag: main
+  digest: sha256:<64-lowercase-hex-digest-from-release>
+~~~
+
+Verify the signature and provenance for that same digest before rollout. Use the repository's release workflow identity and the GitHub Actions OIDC issuer when running Cosign verification.
+
 ## Install / upgrade
 
 ~~~bash
