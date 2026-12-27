@@ -72,6 +72,8 @@ usiar research examples/unknown-problem.json --db .usiar/knowledge.sqlite3
 
 Without a configured model, research returns `needs_model_or_more_evidence` rather than fabricating a diagnosis. A single OpenAI-compatible endpoint can be configured with `USIAR_BASE_URL`, `USIAR_MODEL` and `USIAR_API_KEY`, or use separate role-specific `USIAR_EXPLORER_*`, `USIAR_THEORIST_*`, `USIAR_SKEPTIC_*` and `USIAR_SYNTHESIZER_*` settings. Source excerpts are opt-in, bounded and best-effort redacted. Do not treat redaction as a complete secret scanner.
 
+The local Compose stack uses Adobe S3Mock as a lightweight S3 API emulator for development and integration tests. It is not durable object storage and must not be used for production data; production deployments require a real HTTPS S3-compatible service with versioning and server-side encryption.
+
 ## Production Kubernetes deployment
 
 The Helm chart expects external PostgreSQL, Redis and S3-compatible object storage. It does not install or make those dependencies highly available. Configure TLS/CA verification, encryption, secret-manager-backed Kubernetes Secrets, exact egress CIDRs, ingress TLS, monitoring and immutable image digests before enabling live traffic.
