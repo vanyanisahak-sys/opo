@@ -31,7 +31,7 @@ from ..contracts import ProblemCase
 from .audit import record_event
 from .auth import Principal, authenticate_api_key
 from .config import Settings, get_settings
-from .db import build_engine, build_session_factory
+from .db import build_engine, build_session_factory, set_tenant_context
 from .models import OutboxEvent, Project, ResearchJob
 from .observability import HTTP_LATENCY, HTTP_REQUESTS, JOBS_SUBMITTED, configure_logging, configure_tracing, request_id
 from .rate_limit import RateLimitExceeded, RedisRateLimiter
@@ -135,6 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             session.rollback()
             raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
         session.commit()
+        set_tenant_context(session, principal.tenant_id)
         return principal
 
     def require_scope(scope: str):
