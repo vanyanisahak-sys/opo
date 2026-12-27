@@ -124,5 +124,36 @@ class ResearchEngineTests(unittest.TestCase):
                     )
 
 
+    def test_external_detector_findings_are_used_for_knowledge_retrieval(self):
+        class Detector:
+            name = "synthetic-sarif-finding"
+            def detect(self, case, profile):
+                return [{"description": "unsafe tainted input reaches SQL query", "component": "src/db.py"}]
+        class FakeGateway:
+            def __init__(self):
+                self.payload = None
+            def configured_roles(self):
+                return ["explorer", "theorist", "skeptic", "synthesizer"]
+            def run_roles(self, prompts, payload):
+                self.payload = payload
+                role = next(iter(prompts))
+                if role in {"explorer", "theorist"}:
+                    return {role: {"hypotheses": [], "experiments": [], "knowledge_gaps": []}}
+                if role == "skeptic":
+                    return {role: {"criticisms": [], "counter_hypotheses": [], "discriminating_experiments": [], "unknowns": []}}
+                return {role: {"candidates": [], "experiments": [], "uncertainties": [], "next_actions": []}}
+        from usiar.plugins import PluginRegistry
+        with tempfile.TemporaryDirectory() as tmp:
+            store = KnowledgeStore(Path(tmp) / "db.sqlite3")
+            store.add({"pattern_id": "sql-pattern", "title": "Tainted SQL input", "mechanism": "unsafe tainted input reaches SQL query", "problem": "unsafe SQL input", "solution": "use parameterized statements"})
+            plugins = PluginRegistry()
+            plugins.plugins["usiar.detectors"].append(Detector())
+            gateway = FakeGateway()
+            case = ProblemCase(title="Unrelated report title")
+            ResearchEngine(store, gateway=gateway, plugins=plugins).research(case)
+            retrieved_ids = {item["pattern_id"] for item in gateway.payload["retrieved_patterns"]}
+            self.assertIn("sql-pattern", retrieved_ids)
+
+
 if __name__ == "__main__":
     unittest.main()
