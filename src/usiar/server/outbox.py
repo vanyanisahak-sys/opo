@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from redis import Redis
 from rq import Queue, Retry
 from rq.exceptions import DuplicateJobError
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import sessionmaker
 
 from .config import Settings
@@ -25,29 +25,33 @@ from .observability import OUTBOX_BATCH_SIZE, OUTBOX_DISPATCH_DURATION, OUTBOX_F
 logger = logging.getLogger("usiar.outbox")
 
 
+class PermanentOutboxError(ValueError):
+    """An outbox event that must be quarantined instead of retried forever."""
+
+
 def dispatch_once(factory: sessionmaker, redis_client: Redis, settings: Settings, batch_size: int = 25) -> int:
     started = time.monotonic()
     published = 0
     queue = Queue("usiar:research", connection=redis_client, default_timeout=settings.job_timeout_seconds)
     with factory.begin() as session:
         events = session.scalars(
-            select(OutboxEvent).where(OutboxEvent.published_at.is_(None))
-            .order_by(OutboxEvent.created_at).with_for_update(skip_locked=True).limit(batch_size)
+            select(OutboxEvent).where(
+                OutboxEvent.published_at.is_(None),
+                or_(OutboxEvent.last_error.is_(None), ~OutboxEvent.last_error.like("permanent:%")),
+            ).order_by(OutboxEvent.created_at).with_for_update(skip_locked=True).limit(batch_size)
         ).all()
         OUTBOX_BATCH_SIZE.observe(len(events))
         for event in events:
             try:
                 if event.topic != "research.requested":
-                    event.last_error = "unsupported_topic"
-                    event.attempts += 1
-                    continue
+                    raise PermanentOutboxError("unsupported_topic")
                 # tenant_id is the RLS-protected source of truth. The JSON
                 # payload is retained for compatibility/audit, but must never
                 # override the authoritative tenant column.
                 outbox_tenant_id = str(event.tenant_id)
                 payload_tenant_id = event.payload.get("tenant_id")
                 if payload_tenant_id is not None and str(payload_tenant_id) != outbox_tenant_id:
-                    raise ValueError("outbox_tenant_payload_mismatch")
+                    raise PermanentOutboxError("tenant_payload_mismatch")
                 job_id = f"usiar-{event.aggregate_id}"
                 try:
                     queue.enqueue_call(
@@ -67,6 +71,14 @@ def dispatch_once(factory: sessionmaker, redis_client: Redis, settings: Settings
                 event.last_error = None
                 published += 1
                 OUTBOX_PUBLISHED.inc()
+            except PermanentOutboxError as exc:
+                event.attempts += 1
+                event.last_error = f"permanent:{exc}"
+                OUTBOX_FAILED.inc()
+                logger.error(
+                    "outbox_event_quarantined",
+                    extra={"outbox_id": str(event.id), "reason": str(exc)},
+                )
             except Exception as exc:
                 event.attempts += 1
                 event.last_error = type(exc).__name__
