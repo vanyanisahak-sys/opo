@@ -44,8 +44,9 @@ class ResearchEngine:
         query_parts = [case.title, case.expected_behavior or "", case.observed_behavior or ""]
         query_parts.extend(item.description + " " + (item.component or "") + " " + (item.raw_reference or "") for item in case.observations)
         query_parts.extend(item.description + " " + (item.location or "") for item in case.evidence)
-        retrieved = self.store.search(" ".join(query_parts), limit=20, include_proposed=True)
         plugin_observations, plugin_errors = self.plugins.run_detectors(asdict(case), profile)
+        query_parts.extend(str(item.get("description", "")) for item in plugin_observations)
+        retrieved = self.store.search(" ".join(query_parts), limit=20, include_proposed=True)
         query = " ".join(query_parts)
         source_context = collect_relevant_context(root, query) if root and include_source_context else []
         payload = {
