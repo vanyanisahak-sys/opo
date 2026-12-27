@@ -433,10 +433,10 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             environment="test",
             database_url=DATABASE_URL,
             redis_url=os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"),
-            object_store_endpoint="http://localhost:9000",
+            object_store_endpoint="http://localhost:9090",
             object_store_bucket="usiar-tests",
-            object_store_access_key=SecretStr("test-access"),
-            object_store_secret_key=SecretStr("test-secret"),
+            object_store_access_key=SecretStr("foo"),
+            object_store_secret_key=SecretStr("bar"),
             api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
         )
         tenant = self._tenant("sandbox-disabled-" + uuid.uuid4().hex[:8])
