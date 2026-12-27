@@ -43,23 +43,28 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_production(self):
         if self.environment.lower() == "production":
-            pepper = self.api_key_pepper.get_secret_value()
-            if len(pepper.encode()) < 32:
-                raise ValueError("USIAR_API_KEY_PEPPER must contain at least 32 bytes in production")
-            if self.object_store_access_key.get_secret_value() in {"minioadmin", ""}:
-                raise ValueError("production object-store credentials must be changed")
-            if self.object_store_secret_key.get_secret_value() in {"minioadmin", ""}:
-                raise ValueError("production object-store credentials must be changed")
+            role = self.service_name
             if not self.database_url.startswith("postgresql"):
                 raise ValueError("production requires PostgreSQL")
             if "sslmode=verify-full" not in self.database_url:
                 raise ValueError("production PostgreSQL connections must use sslmode=verify-full")
-            if not self.object_store_secure or not self.object_store_endpoint.startswith("https://"):
-                raise ValueError("production object storage must use HTTPS")
-            if self.object_store_server_side_encryption not in {"AES256", "aws:kms"}:
-                raise ValueError("production requires AES256 or KMS server-side object encryption")
-            if self.metrics_token is None or len(self.metrics_token.get_secret_value().encode()) < 32:
-                raise ValueError("production requires a 32-byte metrics bearer token")
+            if role == "usiar-api":
+                pepper = self.api_key_pepper.get_secret_value()
+                if len(pepper.encode()) < 32:
+                    raise ValueError("USIAR_API_KEY_PEPPER must contain at least 32 bytes for the API")
+                if self.metrics_token is None or len(self.metrics_token.get_secret_value().encode()) < 32:
+                    raise ValueError("production API requires a 32-byte metrics bearer token")
+            if role in {"usiar-api", "usiar-worker"}:
+                if self.object_store_access_key.get_secret_value() in {"minioadmin", ""}:
+                    raise ValueError("production object-store credentials must be changed")
+                if self.object_store_secret_key.get_secret_value() in {"minioadmin", ""}:
+                    raise ValueError("production object-store credentials must be changed")
+                if not self.object_store_secure or not self.object_store_endpoint.startswith("https://"):
+                    raise ValueError("production object storage must use HTTPS")
+                if self.object_store_server_side_encryption not in {"AES256", "aws:kms"}:
+                    raise ValueError("production requires AES256 or KMS server-side object encryption")
+            if role == "usiar-operator" and len(self.api_key_pepper.get_secret_value().encode()) < 32:
+                raise ValueError("operator key provisioning requires the API key pepper")
         if self.request_max_bytes < 1024 or self.upload_max_bytes < self.request_max_bytes:
             raise ValueError("request/upload size limits are inconsistent")
         if not 1 <= self.rate_limit_per_minute <= 100_000:
