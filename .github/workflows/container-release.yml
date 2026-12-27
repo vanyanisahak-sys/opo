@@ -144,10 +144,10 @@ jobs:
 
       - name: Package versioned Helm chart pinned to the signed image digest
         env:
-          RELEASE_VERSION: \${{ github.ref_name }}
-          IMAGE_DIGEST: \${{ needs.build-scan-sign.outputs.digest }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+          IMAGE_DIGEST: ${{ needs.build-scan-sign.outputs.digest }}
         run: |
-          VERSION="\${RELEASE_VERSION#v}"
+          VERSION="${RELEASE_VERSION#v}"
           python - <<'PY'
           import os
           from pathlib import Path
@@ -164,7 +164,7 @@ jobs:
           PY
           helm lint deploy/helm/usiar
           helm template usiar deploy/helm/usiar --namespace usiar-system > /tmp/usiar-release.yaml
-          grep -F "image: ghcr.io/vanyanisahak-sys/opo@\${IMAGE_DIGEST}" /tmp/usiar-release.yaml
+          grep -F "image: ghcr.io/vanyanisahak-sys/opo@${IMAGE_DIGEST}" /tmp/usiar-release.yaml
           helm package deploy/helm/usiar --version "$VERSION" --app-version "$VERSION"
 
       - name: Login to GHCR OCI registry
