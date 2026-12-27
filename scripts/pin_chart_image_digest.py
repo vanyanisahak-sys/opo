@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
-DIGEST_LINE = re.compile(r'(?m)^([ \\t]*digest:[ \\t]*)""[ \\t]*$')
+DIGEST_LINE = re.compile(r'(?m)^([ \t]*digest:[ \t]*)""[ \t]*$')
 
 
 def pin_image_digest(chart_dir: str | Path, digest: str) -> Path:
