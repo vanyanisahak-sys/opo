@@ -32,10 +32,10 @@ from .audit import record_event
 from .auth import Principal, authenticate_api_key
 from .config import Settings, get_settings
 from .db import build_engine, build_session_factory, set_tenant_context
-from .models import OutboxEvent, Project, ResearchJob
+from .models import APIKey, KnowledgePattern, OutboxEvent, Project, ResearchJob
 from .observability import HTTP_LATENCY, HTTP_REQUESTS, JOBS_SUBMITTED, configure_logging, configure_tracing, request_id
 from .rate_limit import RateLimitExceeded, RedisRateLimiter
-from .schemas import JobResponse, ProjectResponse, ResearchSubmission
+from .schemas import JobResponse, KnowledgeReview, ProjectResponse, ResearchSubmission
 from .storage import ArtifactStore
 from .archive import ArchiveRejected, calculate_sha256, safe_extract_project
 
@@ -306,6 +306,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             await upload.close()
 
+    @app.get("/v1/projects/{project_id}", response_model=ProjectResponse)
+    def get_project(
+        project_id: uuid.UUID,
+        request: Request,
+        principal: Principal = Depends(require_scope("projects:read")),
+        session: Session = Depends(get_db),
+    ):
+        enforce_rate_limit(request, principal)
+        project = session.scalar(select(Project).where(
+            Project.id == project_id, Project.tenant_id == principal.tenant_id,
+            Project.status == "ready",
+        ))
+        if project is None:
+            raise HTTPException(404, "project_not_found")
+        return ProjectResponse.model_validate(project, from_attributes=True)
+
     @app.post("/v1/research-jobs", response_model=JobResponse, status_code=202)
     def submit_research(
         body: ResearchSubmission,
@@ -401,6 +417,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session.commit()
         return JobResponse.model_validate(job, from_attributes=True)
 
+    @app.post("/v1/api-keys/{key_id}/revoke")
+    def revoke_api_key(
+        key_id: uuid.UUID,
+        request: Request,
+        principal: Principal = Depends(require_scope("keys:manage")),
+        session: Session = Depends(get_db),
+    ):
+        enforce_rate_limit(request, principal)
+        key = session.scalar(select(APIKey).where(
+            APIKey.id == key_id, APIKey.tenant_id == principal.tenant_id,
+        ).with_for_update())
+        if key is None:
+            raise HTTPException(404, "api_key_not_found")
+        if key.id == principal.key_id:
+            raise HTTPException(409, "cannot_revoke_current_api_key")
+        key.active = False
+        record_event(session, principal.tenant_id, "api_key.revoked", "api_key", str(key.id), principal.key_id)
+        session.commit()
+        return {"key_id": str(key.id), "active": False}
+
     @app.get("/v1/knowledge")
     def search_knowledge(
         request: Request,
@@ -416,6 +452,45 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from .knowledge import PostgresKnowledgeStore
         rows = PostgresKnowledgeStore(session, principal.tenant_id).search(q, limit, include_proposed=status_filter == "all")
         return {"results": rows}
+
+    @app.post("/v1/knowledge/{pattern_id}/review")
+    def review_knowledge(
+        pattern_id: str,
+        body: KnowledgeReview,
+        request: Request,
+        principal: Principal = Depends(require_scope("knowledge:review")),
+        session: Session = Depends(get_db),
+    ):
+        enforce_rate_limit(request, principal)
+        pattern = session.scalar(select(KnowledgePattern).where(
+            KnowledgePattern.pattern_id == pattern_id,
+            KnowledgePattern.tenant_id == principal.tenant_id,
+        ).with_for_update())
+        if pattern is None:
+            raise HTTPException(404, "knowledge_pattern_not_found")
+        record = dict(pattern.pattern_data)
+        record["status"] = body.decision
+        record["evidence"] = list(record.get("evidence", [])) + body.evidence
+        record["verification"] = list(record.get("verification", [])) + body.verification
+        provenance = dict(record.get("provenance", {}))
+        provenance["review"] = {
+            "decision": body.decision, "note": body.reviewer_note,
+            "reviewer_key_id": str(principal.key_id),
+            "reviewed_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+        }
+        record["provenance"] = provenance
+        from .knowledge import PostgresKnowledgeStore
+        try:
+            PostgresKnowledgeStore(session, principal.tenant_id).add(record)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc))
+        record_event(
+            session, principal.tenant_id, "knowledge." + body.decision,
+            "knowledge_pattern", pattern_id, principal.key_id,
+            {"review_note": body.reviewer_note},
+        )
+        session.commit()
+        return {"pattern_id": pattern_id, "status": body.decision}
 
     @app.exception_handler(RateLimitExceeded)
     async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
