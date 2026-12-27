@@ -487,6 +487,135 @@ class PostgresTenantIsolationTests(unittest.TestCase):
         with self.dispatcher_factory() as session:
             self.assertEqual(len(session.scalars(select(OutboxEvent).where(OutboxEvent.aggregate_id == uuid.UUID(first["id"]))).all()), 1)
 
+    def test_dispatcher_uses_outbox_tenant_column_and_rejects_payload_mismatch(self):
+        tenant_a = self._tenant("outbox-source-a-" + uuid.uuid4().hex[:8])
+        tenant_b = self._tenant("outbox-source-b-" + uuid.uuid4().hex[:8])
+        aggregate_id = uuid.uuid4()
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant_a.id)
+            session.add(OutboxEvent(
+                tenant_id=tenant_a.id,
+                topic="research.requested",
+                aggregate_id=aggregate_id,
+                payload={"job_id": str(aggregate_id), "tenant_id": str(tenant_b.id)},
+            ))
+        from redis import Redis
+        from rq import Queue
+        from usiar.server.outbox import dispatch_once
+        redis_client = Redis.from_url(os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"))
+        queue = Queue("usiar:research", connection=redis_client)
+        job_id = "usiar-" + str(aggregate_id)
+        try:
+            settings = Settings(environment="test")
+            self.assertEqual(dispatch_once(self.dispatcher_factory, redis_client, settings), 0)
+            self.assertIsNone(queue.fetch_job(job_id))
+            with self.dispatcher_factory() as session:
+                event = session.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id == aggregate_id))
+                self.assertIsNone(event.published_at)
+                self.assertEqual(event.last_error, "permanent:tenant_payload_mismatch")
+                attempts = event.attempts
+            self.assertEqual(dispatch_once(self.dispatcher_factory, redis_client, settings), 0)
+            with self.dispatcher_factory() as session:
+                event = session.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id == aggregate_id))
+                self.assertEqual(event.attempts, attempts)
+        finally:
+            queue.empty()
+            redis_client.close()
+
+    def test_api_rejects_patch_verification_without_remote_sandbox(self):
+        settings = Settings(
+            environment="test",
+            database_url=DATABASE_URL,
+            redis_url=os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"),
+            object_store_endpoint="http://localhost:9090",
+            object_store_bucket="usiar-tests",
+            object_store_access_key=SecretStr("foo"),
+            object_store_secret_key=SecretStr("bar"),
+            api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
+        )
+        tenant = self._tenant("sandbox-disabled-" + uuid.uuid4().hex[:8])
+        with self.admin_factory.begin() as session:
+            _, raw_key = issue_api_key(session, settings, tenant.id, "sandbox-test", ["research:write"])
+        app = create_app(settings)
+        with TestClient(app) as client:
+            response = client.post(
+                "/v1/research-jobs",
+                headers={"Authorization": f"Bearer {raw_key}"},
+                json={
+                    "case": {"title": "Verify patch safely"},
+                    "verification_image": "python:3.13-slim@sha256:" + "a" * 64,
+                    "verification_command": ["pytest", "-q"],
+                },
+            )
+            self.assertEqual(response.status_code, 501)
+            self.assertEqual(response.json().get("detail"), "remote_sandbox_runner_not_implemented")
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant.id)
+            self.assertEqual(session.scalar(select(ResearchJob.id).where(ResearchJob.tenant_id == tenant.id).limit(1)), None)
+
+    def test_project_upload_stores_verified_archive_in_object_storage(self):
+        settings = Settings(
+            environment="test",
+            database_url=DATABASE_URL,
+            redis_url=os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"),
+            object_store_endpoint="http://localhost:9090",
+            object_store_region="us-east-1",
+            object_store_bucket="usiar-tests",
+            object_store_access_key=SecretStr("foo"),
+            object_store_secret_key=SecretStr("bar"),
+            object_store_secure=False,
+            api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
+        )
+        tenant = self._tenant("upload-" + uuid.uuid4().hex[:8])
+        with self.admin_factory.begin() as session:
+            _, raw_key = issue_api_key(
+                session, settings, tenant.id, "project-uploader",
+                ["projects:read", "projects:write"],
+            )
+        source_bytes = b"# Sample project\nprint('hello from USIAR upload test')\n"
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+            item = tarfile.TarInfo("README.md")
+            item.size = len(source_bytes)
+            tar.addfile(item, io.BytesIO(source_bytes))
+        archive.seek(0)
+
+        app = create_app(settings)
+        with TestClient(app) as client:
+            headers = {
+                "Authorization": f"Bearer {raw_key}",
+                "X-Project-Name": "integration-upload",
+            }
+            response = client.post(
+                "/v1/projects",
+                headers=headers,
+                files={"upload": ("source.tar.gz", archive.getvalue(), "application/gzip")},
+            )
+            self.assertEqual(response.status_code, 201, response.text)
+            project_data = response.json()
+            self.assertEqual(project_data["artifact_sha256"], __import__("hashlib").sha256(archive.getvalue()).hexdigest())
+            read_back = client.get(
+                f"/v1/projects/{project_data['id']}",
+                headers={"Authorization": f"Bearer {raw_key}"},
+            )
+            self.assertEqual(read_back.status_code, 200, read_back.text)
+            self.assertEqual(read_back.json()["id"], project_data["id"])
+
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant.id)
+            project = session.scalar(select(Project).where(Project.id == uuid.UUID(project_data["id"])))
+            self.assertIsNotNone(project)
+            object_key = project.artifact_key
+        from boto3 import client as boto3_client
+        storage = boto3_client(
+            "s3", endpoint_url="http://localhost:9090", region_name="us-east-1",
+            aws_access_key_id="foo", aws_secret_access_key="bar",
+        )
+        stored = storage.head_object(Bucket="usiar-tests", Key=object_key)
+        self.assertEqual(stored["Metadata"]["sha256"], project_data["artifact_sha256"])
+        self.assertEqual(stored["ContentLength"], len(archive.getvalue()))
+
+
 
 if __name__ == "__main__":
     unittest.main()

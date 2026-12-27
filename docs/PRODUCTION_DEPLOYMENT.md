@@ -6,7 +6,7 @@ This document separates the shipped application infrastructure from the external
 
 USIAR's Helm chart deploys the application tier only. PostgreSQL, Redis and S3-compatible object storage are external dependencies and must be deployed, secured, monitored and backed up independently. The chart includes non-root/read-only containers, dropped Linux capabilities, seccomp, NetworkPolicies, readiness/liveness probes, HPA/PDB and ordered database role/migration hooks.
 
-The Docker Compose topology is for local development and integration testing. It includes local PostgreSQL, Redis and MinIO; it is not a public production deployment.
+The Docker Compose topology is for local development and integration testing. It includes local PostgreSQL and Redis plus Adobe S3Mock as an S3 API emulator; it is not a public production deployment. S3Mock is not durable object storage and does not replace a managed, encrypted, versioned S3-compatible service.
 
 ## Required external services and secrets
 
