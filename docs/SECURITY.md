@@ -17,6 +17,7 @@
 - Local HTTP API binds to loopback by default, requires a bearer token for non-loopback binding, and caps request bodies.
 - Patch verification validates target paths, blocks credential paths, binary patches and mode/symlink changes, then runs `git apply --check` before applying only inside a disposable copy.
 - The Docker runner is opt-in, requires a digest-pinned image, uses a disposable copy, excludes symlinks and common secret files, disables network, runs as an unprivileged UID, drops Linux capabilities, sets resource limits, mounts a temporary writable workspace, and never mounts the Docker socket.
+- PostgreSQL forced row-level security scopes outbox inserts and reads to the active tenant. The API role can read only `tenant_id` and `created_at` from its own outbox rows so SQLAlchemy `INSERT ... RETURNING` can retrieve the server timestamp; it cannot read event payloads. A separate dispatcher role reads and publishes queue events.
 
 ## Important limitations
 

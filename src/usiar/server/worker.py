@@ -12,7 +12,6 @@ from typing import Any
 
 from redis import Redis
 from rq import Queue, Worker, get_current_job
-from rq.retry import Retry
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
