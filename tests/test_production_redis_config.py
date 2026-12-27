@@ -37,6 +37,42 @@ class ProductionRedisConfigurationTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.make_settings("rediss://[invalid")
 
+    def test_rejects_redis_url_that_disables_certificate_verification(self):
+        unsafe_urls = (
+            "rediss://usiar:redis-password@redis.example.com:6380/0?ssl_cert_reqs=none",
+            "rediss://usiar:redis-password@redis.example.com:6380/0?ssl_check_hostname=false",
+            "rediss://usiar:redis-password@redis.example.com:6380/0?ssl_cert_reqs=optional",
+        )
+        for redis_url in unsafe_urls:
+            with self.subTest(redis_url=redis_url):
+                with self.assertRaisesRegex(ValidationError, "certificate and hostname verification"):
+                    self.make_settings(redis_url)
+
+
+    def test_rejects_duplicate_or_downgraded_postgres_ssl_mode(self):
+        common = {
+            "environment": "production",
+            "service_name": "usiar-api",
+            "redis_url": "rediss://usiar:redis-password@redis.example.com:6380/0",
+            "object_store_endpoint": "https://objects.example.com",
+            "object_store_access_key": SecretStr("production-access"),
+            "object_store_secret_key": SecretStr("production-secret"),
+            "object_store_secure": True,
+            "object_store_server_side_encryption": "AES256",
+            "api_key_pepper": SecretStr("p" * 32),
+            "metrics_token": SecretStr("m" * 32),
+        }
+        unsafe_urls = (
+            "postgresql+psycopg://app:password@db.example.com/usiar?sslmode=verify-full&sslmode=disable",
+            "postgresql+psycopg://app:password@db.example.com/usiar?sslmode=disable",
+            "postgresql+psycopg://app:password@db.example.com/usiar",
+        )
+        for database_url in unsafe_urls:
+            with self.subTest(database_url=database_url):
+                with self.assertRaisesRegex(ValidationError, "exactly one sslmode=verify-full"):
+                    Settings(database_url=database_url, **common)
+
+
 
 if __name__ == "__main__":
     unittest.main()
