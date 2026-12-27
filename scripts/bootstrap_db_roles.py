@@ -50,14 +50,15 @@ def main() -> int:
             cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(app_user)))
             cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(dispatcher_user)))
             cursor.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}").format(sql.Identifier(app_user)))
-            cursor.execute(sql.SQL("REVOKE SELECT, UPDATE, DELETE ON TABLE outbox_events FROM {}").format(sql.Identifier(app_user)))
-            cursor.execute(sql.SQL("GRANT INSERT ON TABLE outbox_events TO {}").format(sql.Identifier(app_user)))
-            cursor.execute(sql.SQL("GRANT SELECT, UPDATE ON TABLE outbox_events TO {}").format(sql.Identifier(dispatcher_user)))
             cursor.execute(sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(sql.Identifier(app_user)))
             cursor.execute(sql.SQL("ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}").format(sql.Identifier(owner), sql.Identifier(app_user)))
-            cursor.execute(sql.SQL("ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public GRANT INSERT ON TABLES TO {}").format(sql.Identifier(owner), sql.Identifier(app_user)))
-            cursor.execute(sql.SQL("ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public GRANT SELECT, UPDATE ON TABLES TO {}").format(sql.Identifier(owner), sql.Identifier(dispatcher_user)))
             cursor.execute(sql.SQL("ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {}").format(sql.Identifier(owner), sql.Identifier(app_user)))
+
+            cursor.execute("SELECT to_regclass('public.outbox_events')")
+            if cursor.fetchone()[0] is not None:
+                cursor.execute(sql.SQL("REVOKE SELECT, UPDATE, DELETE ON TABLE outbox_events FROM {}").format(sql.Identifier(app_user)))
+                cursor.execute(sql.SQL("GRANT INSERT ON TABLE outbox_events TO {}").format(sql.Identifier(app_user)))
+                cursor.execute(sql.SQL("GRANT SELECT, UPDATE ON TABLE outbox_events TO {}").format(sql.Identifier(dispatcher_user)))
     print("Restricted PostgreSQL roles are ready.")
     return 0
 
