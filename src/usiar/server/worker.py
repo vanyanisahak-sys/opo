@@ -28,10 +28,14 @@ from .storage import ArtifactStore
 logger = logging.getLogger("usiar.worker")
 
 
+class PermanentJobError(RuntimeError):
+    """A deterministic job error that should not consume the RQ retry budget."""
+
+
 def _ensure_remote_sandbox_supported(payload: dict[str, Any]) -> None:
     """Fail old queued requests rather than silently skipping sandbox verification."""
     if payload.get("verification_image") is not None or payload.get("verification_command") is not None:
-        raise RuntimeError("remote_sandbox_runner_not_implemented")
+        raise PermanentJobError("remote_sandbox_runner_not_implemented")
 
 
 def _load_project(settings: Settings, artifacts: ArtifactStore, project: Project, destination: Path) -> Path:
@@ -41,7 +45,7 @@ def _load_project(settings: Settings, artifacts: ArtifactStore, project: Project
         artifacts.download_file(project.artifact_key, archive)
         from .archive import calculate_sha256
         if calculate_sha256(archive) != project.artifact_sha256:
-            raise RuntimeError("uploaded project artifact checksum mismatch")
+            raise PermanentJobError("project_artifact_checksum_mismatch")
         safe_extract_project(archive, destination, settings)
     return destination
 
@@ -108,7 +112,7 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
             if project_id:
                 project = session.scalar(select(Project).where(Project.id == project_id, Project.tenant_id == tenant_id, Project.status == "ready"))
                 if project is None:
-                    raise RuntimeError("project_not_found")
+                    raise PermanentJobError("project_not_found")
                 settings.workspace_root.mkdir(parents=True, exist_ok=True)
                 with tempfile.TemporaryDirectory(prefix=f"job-{job_id}-", dir=settings.workspace_root) as workspace:
                     project_root = _load_project(settings, artifacts, project, Path(workspace) / "source")
@@ -155,7 +159,7 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
             from opentelemetry.trace import Status, StatusCode
             trace_span.record_exception(exc)
             trace_span.set_status(Status(StatusCode.ERROR, type(exc).__name__))
-        retrying = bool(current and getattr(current, "retries_left", 0) > 0)
+        retrying = bool(current and getattr(current, "retries_left", 0) > 0 and not isinstance(exc, PermanentJobError))
         with factory.begin() as session:
             set_tenant_context(session, tenant_uuid)
             job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid, ResearchJob.tenant_id == tenant_uuid).with_for_update())
