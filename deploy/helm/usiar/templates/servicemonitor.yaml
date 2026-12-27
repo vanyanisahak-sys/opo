@@ -19,6 +19,11 @@ spec:
     - port: http
       path: /metrics
       interval: {{ .Values.observability.serviceMonitor.interval }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ .Values.secretName }}
+          key: USIAR_METRICS_TOKEN
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
