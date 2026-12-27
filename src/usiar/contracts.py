@@ -173,6 +173,7 @@ class ResearchReport:
     uncertainties: list[str]
     next_actions: list[str]
     verification_results: list[dict[str, Any]] = field(default_factory=list)
+    learned_patterns: list[str] = field(default_factory=list)
     created_at: str = field(default_factory=utc_now)
 
     def to_dict(self) -> dict[str, Any]:
