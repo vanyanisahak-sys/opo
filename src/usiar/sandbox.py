@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import tempfile
 import time
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
@@ -76,12 +78,40 @@ class DockerSandbox:
                 "-w", "/workspace", self.image, *command,
             ]
             try:
-                result = subprocess.run(argv, capture_output=True, text=True, timeout=self.timeout_seconds, check=False)
-                status = "passed" if result.returncode == 0 else "failed"
-                return SandboxResult(status, result.returncode, result.stdout[-20000:], result.stderr[-20000:], time.monotonic() - started, list(command), "Executed in disposable Docker container with networking disabled; host source was not modified.")
-            except subprocess.TimeoutExpired as exc:
-                stdout = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-                stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-                return SandboxResult("timeout", None, stdout[-20000:], stderr[-20000:], time.monotonic() - started, list(command), "Container command exceeded the time limit.")
+                # Drain output continuously while retaining only a bounded tail.
+                process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                tails = {"stdout": bytearray(), "stderr": bytearray()}
+
+                def drain(name: str, stream) -> None:
+                    while True:
+                        chunk = stream.read(8192)
+                        if not chunk:
+                            break
+                        tails[name].extend(chunk)
+                        if len(tails[name]) > 20000:
+                            del tails[name][:-20000]
+
+                readers = [
+                    threading.Thread(target=drain, args=("stdout", process.stdout), daemon=True),
+                    threading.Thread(target=drain, args=("stderr", process.stderr), daemon=True),
+                ]
+                for reader in readers:
+                    reader.start()
+                try:
+                    return_code = process.wait(timeout=self.timeout_seconds)
+                    status = "passed" if return_code == 0 else "failed"
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                    status = "timeout"
+                    return_code = None
+                for reader in readers:
+                    reader.join(timeout=2)
+                stdout = tails["stdout"].decode(errors="replace")
+                stderr = tails["stderr"].decode(errors="replace")
+                note = "Executed in disposable Docker container with networking disabled; host source was not modified."
+                if status == "timeout":
+                    note = "Container command exceeded the time limit; Docker CLI was terminated. Inspect the Docker host for any orphaned workload before reusing it."
+                return SandboxResult(status, return_code, stdout, stderr, time.monotonic() - started, list(command), note)
             except OSError as exc:
                 return SandboxResult("error", None, "", type(exc).__name__, time.monotonic() - started, list(command), "Docker invocation failed.")
