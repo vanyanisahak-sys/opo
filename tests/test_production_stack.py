@@ -224,6 +224,24 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             self.assertEqual(len(events_b), 1)
             self.assertEqual(events_b[0].tenant_id, tenant_b.id)
 
+    def test_runtime_role_can_insert_tenant_scoped_outbox_event(self):
+        tenant = self._tenant("outbox-rls-" + uuid.uuid4().hex[:8])
+        payload = {"job_id": str(uuid.uuid4()), "tenant_id": str(tenant.id)}
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant.id)
+            from sqlalchemy import text
+            identity = session.execute(text(
+                "SELECT current_user, current_setting('usiar.tenant_id', true), "
+                "(CAST(:payload AS jsonb)->>'tenant_id')"
+            ), {"payload": __import__("json").dumps(payload)}).one()
+            self.assertEqual(identity[0], "usiar_app")
+            self.assertEqual(identity[1], str(tenant.id))
+            self.assertEqual(identity[2], str(tenant.id))
+            event = OutboxEvent(topic="test.rls", aggregate_id=uuid.uuid4(), payload=payload)
+            session.add(event)
+            session.flush()
+            self.assertIsNotNone(event.id)
+
     def test_research_submission_is_idempotent_and_tenant_scoped(self):
         settings = Settings(
             environment="test",
