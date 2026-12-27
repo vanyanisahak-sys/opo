@@ -22,7 +22,7 @@ Source text is never sent to models unless `--include-source-context` is explici
 
 - Open-ended behavioral-deviation case model. No fixed bug taxonomy is required.
 - Conservative project profiler. It reads file metadata, not source contents, and excludes common secret and runtime directories.
-- SQLite FTS5/lexical repair-pattern store with `proposed`, `verified`, and `rejected` trust states.
+- SQLite FTS5/lexical repair-pattern store with `proposed`, `verified`, and `rejected` trust states; AI candidates are automatically learned as `proposed`, never silently promoted.
 - Staged model workflow: explorer and theorist produce findings; skeptic challenges them; synthesizer receives both discovery results and critique.
 - Trusted Python entry-point extension groups. Only detector plugins are invoked by this preview.
 - Loopback-first local HTTP API with request-size limit and bearer-token requirement for non-loopback binding.
