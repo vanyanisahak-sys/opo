@@ -56,6 +56,10 @@ Each role can have a separate model and endpoint. A single configured endpoint m
 
 Endpoints: `GET /health`, `GET /v1/plugins`, `POST /v1/research`, `POST /v1/knowledge/search`, and `POST /v1/knowledge/propose`. A non-loopback bind is refused unless `USIAR_API_TOKEN` is set; with a token configured, requests must use `Authorization: Bearer ...`. The built-in server is not an internet-ready production API.
 
+## Import existing analyzer results
+
+USIAR does not try to reimplement every scanner. Run trusted tools such as Semgrep or CodeQL using your own policy/configuration, export a SARIF 2.1.0 report into the project tree, then set `USIAR_SARIF_FILES=reports/security.sarif` (multiple paths may be separated by the platform path separator). USIAR imports bounded findings as untrusted evidence, preserving the tool name, rule ID, level, file, line and fingerprint metadata. It does not execute the scanner or treat a finding as a confirmed root cause.
+
 ## Extension points
 
 Trusted packages can publish entry points under `usiar.detectors`, `usiar.project_indexers`, `usiar.knowledge_retrievers`, `usiar.experiment_runners`, or `usiar.verifiers`. Detector plugins expose `name` and `detect(case_dict, project_profile_dict) -> list[observation_dict]`. Plugins execute in-process and must be trusted. Other adapter groups are reserved for later milestones.
