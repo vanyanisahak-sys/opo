@@ -248,7 +248,7 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             self.assertTrue(diagnostics[0], f"INSERT privilege missing: {diagnostics}")
             self.assertTrue(diagnostics[1], f"tenant_id column SELECT privilege missing: {diagnostics}")
             self.assertTrue(diagnostics[2], f"outbox WITH CHECK expression does not match tenant context: {diagnostics}")
-            self.assertIn("application_outbox_insert:INSERT:public", diagnostics[3] or "", f"outbox policy missing: {diagnostics}")
+            self.assertIn("application_outbox_insert:INSERT:usiar_app", diagnostics[3] or "", f"outbox policy missing: {diagnostics}")
             event = OutboxEvent(tenant_id=tenant.id, topic="test.rls", aggregate_id=uuid.uuid4(), payload=payload)
             session.add(event)
             session.flush()
