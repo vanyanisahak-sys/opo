@@ -525,9 +525,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         else:
             # Terminal jobs cannot be cancelled retroactively.
             return JobResponse.model_validate(job, from_attributes=True)
+        # Assign updated_at explicitly and materialize a detached response
+        # before committing; the ORM state must not be lazily reloaded after
+        # the transaction-local tenant RLS context has ended.
+        job.updated_at = now
         record_event(session, principal.tenant_id, action, "research_job", str(job.id), principal.key_id)
+        session.flush()
+        response = JobResponse.model_validate(job, from_attributes=True)
         session.commit()
-        return JobResponse.model_validate(job, from_attributes=True)
+        return response
 
     @app.post("/v1/api-keys/{key_id}/revoke")
     def revoke_api_key(
