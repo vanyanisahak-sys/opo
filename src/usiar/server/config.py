@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -52,16 +52,21 @@ class Settings(BaseSettings):
             if role in {"usiar-api", "usiar-worker", "usiar-dispatcher"}:
                 try:
                     redis_url = urlsplit(self.redis_url)
+                    redis_query = parse_qs(redis_url.query, keep_blank_values=True)
+                    cert_reqs = redis_query.get("ssl_cert_reqs", ["required"])[-1].lower()
+                    check_hostname = redis_query.get("ssl_check_hostname", ["true"])[-1].lower()
                     authenticated_tls_redis = (
                         redis_url.scheme == "rediss"
                         and bool(redis_url.hostname)
                         and bool(redis_url.password)
+                        and cert_reqs == "required"
+                        and check_hostname not in {"0", "false", "no", "off"}
                     )
                 except ValueError:
                     authenticated_tls_redis = False
                 if not authenticated_tls_redis:
                     raise ValueError(
-                        "production Redis must use an authenticated rediss:// URL"
+                        "production Redis must use authenticated rediss:// with certificate and hostname verification enabled"
                     )
             if role == "usiar-api":
                 pepper = self.api_key_pepper.get_secret_value()
