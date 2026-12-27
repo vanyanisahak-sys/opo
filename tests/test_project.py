@@ -7,9 +7,11 @@ from usiar.project import collect_relevant_context, profile_project, redact_secr
 
 class ProjectProfilerTests(unittest.TestCase):
     def test_redacts_common_secret_literals(self):
-        value = redact_secrets('API_TOKEN="abcdefghijklmno12345"\nAuthorization: Bearer abcdefghijklmnopqrstuvwxyz123456\n')
+        value = redact_secrets('API_TOKEN="abcdefghijklmno12345"\nAuthorization: Bearer abcdefghijklmnopqrstuvwxyz123456\nACCESS_TOKEN=unquoted_secret_value_12345\n{"password": "json-secret-value-123456"}\n')
         self.assertNotIn("abcdefghijklmno12345", value)
         self.assertNotIn("abcdefghijklmnopqrstuvwxyz123456", value)
+        self.assertNotIn("unquoted_secret_value_12345", value)
+        self.assertNotIn("json-secret-value-123456", value)
 
     def test_context_is_ranked_bounded_and_secret_filtered(self):
         with tempfile.TemporaryDirectory() as tmp:
