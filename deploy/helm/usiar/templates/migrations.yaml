@@ -50,6 +50,13 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.operatorSecretName }}
                   key: USIAR_DISPATCHER_DB_PASSWORD
+            - name: USIAR_OPERATOR_DB_USER
+              value: usiar_operator
+            - name: USIAR_OPERATOR_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.operatorSecretName }}
+                  key: USIAR_OPERATOR_DB_PASSWORD
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           resources:
@@ -172,6 +179,13 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.operatorSecretName }}
                   key: USIAR_DISPATCHER_DB_PASSWORD
+            - name: USIAR_OPERATOR_DB_USER
+              value: usiar_operator
+            - name: USIAR_OPERATOR_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.operatorSecretName }}
+                  key: USIAR_OPERATOR_DB_PASSWORD
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           resources:
