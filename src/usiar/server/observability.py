@@ -66,6 +66,25 @@ def configure_worker_tracing(service_name: str, endpoint: str):
     return trace.get_tracer(service_name)
 
 
+def configure_otel_logging(service_name: str, endpoint: str):
+    """Export standard-library and structlog records to the configured OTLP collector."""
+    from opentelemetry._logs import set_logger_provider
+    from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+    from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+    from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+    from opentelemetry.sdk.resources import Resource
+
+    provider = LoggerProvider(resource=Resource.create({"service.name": service_name}))
+    provider.add_log_record_processor(BatchLogRecordProcessor(
+        OTLPLogExporter(endpoint=f"{endpoint.rstrip('/')}/v1/logs")
+    ))
+    set_logger_provider(provider)
+    handler = LoggingHandler(level=logging.NOTSET, logger_provider=provider)
+    root = logging.getLogger()
+    root.addHandler(handler)
+    return provider
+
+
 def configure_tracing(app, engine, service_name: str, endpoint: str) -> None:
     from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
     from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
