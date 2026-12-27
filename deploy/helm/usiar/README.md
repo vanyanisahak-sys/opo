@@ -36,11 +36,18 @@ The application also needs the non-secret region, bucket, OTLP endpoint, and ser
 
 ~~~bash
 helm lint deploy/helm/usiar
-helm template usiar deploy/helm/usiar --namespace usiar-system --set secretName=usiar-production-secrets
+helm template usiar deploy/helm/usiar --namespace usiar-system \
+  --set secretName=usiar-app-secrets \
+  --set operatorSecretName=usiar-operator-secrets \
+  --set modelSecretName=usiar-model-provider-secrets \
+  --set-string image.digest=sha256:<64-hex-digest>
 
 helm upgrade --install usiar deploy/helm/usiar \
   --namespace usiar-system --create-namespace \
-  --set secretName=usiar-production-secrets \
+  --set secretName=usiar-app-secrets \
+  --set operatorSecretName=usiar-operator-secrets \
+  --set modelSecretName=usiar-model-provider-secrets \
+  --set-string image.digest=sha256:<64-hex-digest> \
   --wait --timeout 15m
 ~~~
 
@@ -52,6 +59,10 @@ On install/upgrade the ordered Helm hooks:
 4. Only then create/update API, worker and dispatcher Deployments.
 
 Hook Jobs run as short-lived non-root containers with read-only roots and are removed after successful completion. Failed hooks remain available for diagnosis and block the release.
+
+## Container image identity
+
+For production, set `image.digest` to the SHA-256 OCI index digest of the image that passed the release workflow. The chart renders `repository@sha256:...` whenever `image.digest` is non-empty; the mutable tag is used only for development/test. The versioned chart package is built after the image has been scanned, attested and signed, and the release job writes that exact digest into the packaged `values.yaml`. Verify the image signature and provenance before upgrading a cluster.
 
 ## NetworkPolicy
 
