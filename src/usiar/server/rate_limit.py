@@ -1,6 +1,8 @@
 """Redis fixed-window rate limiter with atomic Lua increment/expiry."""
 from __future__ import annotations
 
+import time
+
 from redis import Redis
 
 
@@ -25,7 +27,7 @@ class RedisRateLimiter:
         self.script = client.register_script(INCREMENT_SCRIPT)
 
     def check(self, tenant_id: str, bucket: str = "api") -> None:
-        key = f"usiar:rate:{tenant_id}:{bucket}:{int(__import__('time').time()) // self.window_seconds}"
+        key = f"usiar:rate:{tenant_id}:{bucket}:{int(time.time()) // self.window_seconds}"
         count = int(self.script(keys=[key], args=[self.window_seconds]))
         if count > self.limit:
             raise RateLimitExceeded("tenant rate limit exceeded")
