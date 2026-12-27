@@ -16,7 +16,7 @@ usiar profile .
 usiar research examples/unknown-problem.json --db .usiar/knowledge.sqlite3
 ```
 
-Without a configured model, research returns `needs_model_or_more_evidence` rather than inventing a diagnosis. Configure one OpenAI-compatible endpoint with `USIAR_BASE_URL`, `USIAR_MODEL`, and optional `USIAR_API_KEY`, or configure role-specific `USIAR_EXPLORER_*`, `USIAR_THEORIST_*`, `USIAR_SKEPTIC_*`, and `USIAR_SYNTHESIZER_*` variables. Role-specific settings override generic settings. Keep credentials out of source control.
+Source text is never sent to models unless `--include-source-context` is explicitly passed (or `include_source_context: true` is supplied to the local API). Selected excerpts are size-bounded, relevance-ranked, and passed through best-effort secret redaction; this is not a complete secret scanner. Treat repository content as confidential and review provider data policies before enabling it.\n\nWithout a configured model, research returns `needs_model_or_more_evidence` rather than inventing a diagnosis. Configure one OpenAI-compatible endpoint with `USIAR_BASE_URL`, `USIAR_MODEL`, and optional `USIAR_API_KEY`, or configure role-specific `USIAR_EXPLORER_*`, `USIAR_THEORIST_*`, `USIAR_SKEPTIC_*`, and `USIAR_SYNTHESIZER_*` variables. Role-specific settings override generic settings. Keep credentials out of source control.
 
 ## Implemented in this preview
 
@@ -33,7 +33,7 @@ Without a configured model, research returns `needs_model_or_more_evidence` rath
 
 ```bash
 usiar profile PATH
-usiar research CASE.json [--project PATH]
+usiar research CASE.json [--project PATH] [--include-source-context]
 usiar knowledge add PATTERN.json
 usiar knowledge search TEXT [--verified-only]
 usiar serve --host 127.0.0.1 --port 8765
