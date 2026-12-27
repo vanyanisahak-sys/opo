@@ -21,6 +21,7 @@ def main() -> int:
     dispatcher_password = os.environ.get("USIAR_DISPATCHER_DB_PASSWORD")
     if not dsn or not app_password or not dispatcher_password:
         raise SystemExit("migration DSN and runtime/dispatcher passwords are required")
+    dsn = dsn.replace("postgresql+psycopg://", "postgresql://", 1).replace("postgresql+psycopg2://", "postgresql://", 1)
     for name in (app_user, dispatcher_user):
         if not name.replace("_", "").isalnum() or len(name) > 63:
             raise SystemExit("invalid PostgreSQL role name")
