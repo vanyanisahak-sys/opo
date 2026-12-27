@@ -100,12 +100,11 @@ spec:
           env:
             - name: USIAR_ENVIRONMENT
               value: production
-            - name: USIAR_DATABASE_URL
+            - name: USIAR_MIGRATION_DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.operatorSecretName }}
                   key: USIAR_MIGRATION_DATABASE_URL
-            {{- include "usiar.commonRuntimeEnv" . | nindent 12 }}
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           resources:
