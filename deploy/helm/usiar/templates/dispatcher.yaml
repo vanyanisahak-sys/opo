@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "usiar.fullname" . }}-dispatcher
+  labels:
+    {{- include "usiar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: dispatcher
+spec:
+  replicas: {{ .Values.replicaCount.dispatcher }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "usiar.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: dispatcher
+  template:
+    metadata:
+      labels:
+        {{- include "usiar.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: dispatcher
+    spec:
+      serviceAccountName: {{ include "usiar.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: dispatcher
+          image: {{ include "usiar.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "usiar.server.outbox"]
+          envFrom:
+            - secretRef:
+                name: {{ required "secretName must reference an externally managed Kubernetes Secret" .Values.secretName }}
+          env:
+            - name: USIAR_ENVIRONMENT
+              value: production
+            - name: USIAR_SERVICE_NAME
+              value: usiar-dispatcher
+            - name: USIAR_OTEL_ENABLED
+              value: "true"
+            - name: USIAR_DISPATCHER_METRICS_PORT
+              value: {{ .Values.dispatcher.metricsPort | quote }}
+            - name: USIAR_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: USIAR_DISPATCHER_DATABASE_URL
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.dispatcher.metricsPort }}
+              protocol: TCP
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          livenessProbe:
+            tcpSocket:
+              port: metrics
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.dispatcher.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "usiar.fullname" . }}-dispatcher
+  labels:
+    {{- include "usiar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: dispatcher
+spec:
+  ports:
+    - name: metrics
+      port: {{ .Values.dispatcher.metricsPort }}
+      targetPort: metrics
+  selector:
+    {{- include "usiar.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: dispatcher
