@@ -14,6 +14,7 @@ jobs:
       USIAR_MIGRATION_DATABASE_URL: postgresql+psycopg://usiar:usiar@localhost:5432/usiar
       USIAR_TEST_DATABASE_URL: postgresql+psycopg://usiar_app:app-ci-password@localhost:5432/usiar
       USIAR_DISPATCHER_DATABASE_URL: postgresql+psycopg://usiar_dispatcher:dispatcher-ci-password@localhost:5432/usiar
+      USIAR_OPERATOR_DATABASE_URL: postgresql+psycopg://usiar_operator:operator-ci-password@localhost:5432/usiar
       USIAR_RUNTIME_DB_USER: usiar_app
       USIAR_RUNTIME_DB_PASSWORD: app-ci-password
       USIAR_DISPATCHER_DB_USER: usiar_dispatcher
