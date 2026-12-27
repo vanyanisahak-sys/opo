@@ -57,10 +57,6 @@ def main() -> int:
                 "tenants": ("GRANT SELECT ON TABLE tenants TO " + app_user,),
                 "api_keys": (
                     "GRANT SELECT ON TABLE api_keys TO " + app_user,
-                    "GRANT UPDATE (last_used_at) ON TABLE api_keys TO " + app_user,
-                ),
-                "api_keys": (
-                    "GRANT SELECT ON TABLE api_keys TO " + app_user,
                     "GRANT UPDATE (active, last_used_at) ON TABLE api_keys TO " + app_user,
                 ),
                 "projects": (
