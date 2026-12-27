@@ -41,11 +41,15 @@ def dispatch_once(factory: sessionmaker, redis_client: Redis, settings: Settings
                     event.last_error = "unsupported_topic"
                     event.attempts += 1
                     continue
+                outbox_tenant_id = str(event.tenant_id)
+                payload_tenant_id = event.payload.get("tenant_id")
+                if payload_tenant_id is not None and str(payload_tenant_id) != outbox_tenant_id:
+                    raise ValueError("outbox_tenant_payload_mismatch")
                 job_id = f"usiar-{event.aggregate_id}"
                 try:
                     queue.enqueue_call(
                         func="usiar.server.worker.process_research_job",
-                        args=(str(event.aggregate_id), str(event.payload["tenant_id"])),
+                        args=(str(event.aggregate_id), outbox_tenant_id),
                         job_id=job_id,
                         retry=Retry(max=settings.job_max_retries, interval=[10, 30, 90]),
                         result_ttl=86400,
