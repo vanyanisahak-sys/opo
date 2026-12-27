@@ -21,7 +21,7 @@ from sqlalchemy.orm import sessionmaker
 from .config import Settings
 from .db import build_engine, build_session_factory
 from .models import OutboxEvent
-from .observability import OUTBOX_BATCH_SIZE, OUTBOX_DISPATCH_DURATION, OUTBOX_FAILED, OUTBOX_PUBLISHED
+from .observability import OUTBOX_BATCH_SIZE, OUTBOX_DISPATCH_DURATION, OUTBOX_FAILED, OUTBOX_PUBLISHED, configure_otel_logging, configure_worker_tracing
 
 logger = logging.getLogger("usiar.outbox")
 
