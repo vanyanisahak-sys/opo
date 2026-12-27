@@ -138,6 +138,21 @@ services:
     restart: "no"
     networks: [data]
 
+  db-admin:
+    build: .
+    image: usiar:local
+    profiles: ["ops"]
+    entrypoint: ["python", "-m", "usiar.server.admin"]
+    environment:
+      USIAR_DATABASE_URL: postgresql+psycopg://\${POSTGRES_USER:-usiar}:\${POSTGRES_PASSWORD}@postgres:5432/\${POSTGRES_DB:-usiar}
+      USIAR_ENVIRONMENT: \${USIAR_ENVIRONMENT:-development}
+      USIAR_API_KEY_PEPPER: \${USIAR_API_KEY_PEPPER:?Set USIAR_API_KEY_PEPPER in .env}
+    depends_on:
+      db-grants:
+        condition: service_completed_successfully
+    restart: "no"
+    networks: [data]
+
   api:
     build: .
     image: usiar:local
