@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     otel_enabled: bool = False
     otel_exporter_otlp_endpoint: str = "http://otel-collector:4318"
     log_level: str = "INFO"
+    worker_metrics_port: int = 9101
+    dispatcher_metrics_port: int = 9102
 
     @model_validator(mode="after")
     def validate_production(self):
