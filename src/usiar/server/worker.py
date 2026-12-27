@@ -7,6 +7,7 @@ import os
 import tempfile
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..contracts import ProblemCase
-from ..engine import ResearchEngine
+from ..engine import ResearchCancelled, ResearchEngine
 from .audit import record_event
 from .config import Settings
 from .db import build_engine, build_session_factory, set_tenant_context
@@ -26,6 +27,54 @@ from .observability import JOBS_COMPLETED, WORKER_DURATION, configure_otel_loggi
 from .storage import ArtifactStore
 
 logger = logging.getLogger("usiar.worker")
+
+
+_STAGE_PROGRESS = {
+    "starting": 1,
+    "profiling": 5,
+    "detectors": 10,
+    "retrieval": 15,
+    "discovery": 30,
+    "skeptical_review": 50,
+    "synthesis": 65,
+    "verification": 80,
+    "knowledge_persistence": 92,
+    "completed": 99,
+}
+
+
+def _check_job_cancelled(factory, tenant_id: uuid.UUID, job_id: uuid.UUID) -> bool:
+    """Read the committed cancellation flag in a short, tenant-scoped transaction."""
+    with factory() as session:
+        set_tenant_context(session, tenant_id)
+        row = session.execute(
+            select(ResearchJob.cancel_requested, ResearchJob.status).where(
+                ResearchJob.id == job_id,
+                ResearchJob.tenant_id == tenant_id,
+            )
+        ).one_or_none()
+        return row is None or bool(row.cancel_requested) or row.status == "cancelled"
+
+
+def _persist_job_checkpoint(factory, tenant_id: uuid.UUID, job_id: uuid.UUID, stage: str) -> None:
+    """Commit a bounded stage checkpoint independently of the long research transaction."""
+    now = datetime.now(timezone.utc)
+    with factory.begin() as session:
+        set_tenant_context(session, tenant_id)
+        job = session.scalar(
+            select(ResearchJob).where(
+                ResearchJob.id == job_id,
+                ResearchJob.tenant_id == tenant_id,
+            ).with_for_update()
+        )
+        if job is None or job.cancel_requested or job.status == "cancelled":
+            raise ResearchCancelled("research cancellation requested")
+        job.checkpoint = {
+            "stage": stage,
+            "progress_percent": _STAGE_PROGRESS.get(stage, 50),
+            "updated_at": now.isoformat(),
+        }
+        job.heartbeat_at = now
 
 
 def _load_project(settings: Settings, artifacts: ArtifactStore, project: Project, destination: Path) -> Path:
@@ -58,14 +107,20 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
             if job is None:
                 return {"status": "missing"}
             if job.status == "cancelled" or job.cancel_requested:
+                now = datetime.now(timezone.utc)
                 job.status = "cancelled"
-                job.completed_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+                job.checkpoint = {"stage": "cancelled", "progress_percent": 100, "updated_at": now.isoformat()}
+                job.heartbeat_at = now
+                job.completed_at = now
                 return {"status": "cancelled"}
             if job.status == "completed":
                 return {"status": "completed"}
+            now = datetime.now(timezone.utc)
             job.status = "running"
             job.attempts += 1
-            job.started_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+            job.started_at = now
+            job.heartbeat_at = now
+            job.checkpoint = {"stage": "starting", "progress_percent": 1, "updated_at": now.isoformat()}
             tenant_id = job.tenant_id
             payload = dict(job.payload)
             project_id = job.project_id
@@ -116,6 +171,8 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
                         verification_command=payload.get("verification_command"),
                         verification_timeout=int(payload.get("verification_timeout", 300)),
                         runtime_events=runtime_events,
+                        cancel_check=lambda: _check_job_cancelled(factory, tenant_uuid, job_uuid),
+                        progress_callback=lambda stage: _persist_job_checkpoint(factory, tenant_uuid, job_uuid, stage),
                     )
                     result = report.to_dict()
             else:
@@ -123,7 +180,12 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
                 case_data["project_root"] = None
                 case = ProblemCase.from_dict(case_data)
                 store = PostgresKnowledgeStore(session, tenant_id)
-                report = ResearchEngine(store).research(case, runtime_events=runtime_events)
+                report = ResearchEngine(store).research(
+                    case,
+                    runtime_events=runtime_events,
+                    cancel_check=lambda: _check_job_cancelled(factory, tenant_uuid, job_uuid),
+                    progress_callback=lambda stage: _persist_job_checkpoint(factory, tenant_uuid, job_uuid, stage),
+                )
                 result = report.to_dict()
             session.commit()
         with factory.begin() as session:
@@ -131,18 +193,57 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
             job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid, ResearchJob.tenant_id == tenant_uuid).with_for_update())
             if job is None:
                 return {"status": "missing"}
-            if job.cancel_requested:
-                job.status = "cancelled"
-            else:
-                job.status = "completed"
+            now = datetime.now(timezone.utc)
+            cancelled = job.cancel_requested
+            job.status = "cancelled" if cancelled else "completed"
             if trace_span is not None:
-                trace_span.set_attribute("usiar.report_status", result.get("status", "unknown"))
-            job.result = result
+                trace_span.set_attribute("usiar.report_status", "cancelled" if cancelled else result.get("status", "unknown"))
+            job.result = None if cancelled else result
             job.error_code = None
-            job.completed_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
-            record_event(session, tenant_id, "research.completed", "research_job", str(job.id), event_data={"report_status": result.get("status")})
-        JOBS_COMPLETED.labels("completed").inc()
+            job.completed_at = now
+            job.heartbeat_at = now
+            job.checkpoint = {
+                "stage": "cancelled" if cancelled else "completed",
+                "progress_percent": 100,
+                "updated_at": now.isoformat(),
+            }
+            record_event(
+                session, tenant_id,
+                "research.cancelled" if cancelled else "research.completed",
+                "research_job", str(job.id),
+                event_data={} if cancelled else {"report_status": result.get("status")},
+            )
+            terminal_status = job.status
+        JOBS_COMPLETED.labels(terminal_status).inc()
+        if terminal_status == "cancelled":
+            return {"status": "cancelled"}
         return {"status": "completed", "report_status": result.get("status")}
+    except ResearchCancelled:
+        now = datetime.now(timezone.utc)
+        with factory.begin() as session:
+            set_tenant_context(session, tenant_uuid)
+            job = session.scalar(
+                select(ResearchJob).where(
+                    ResearchJob.id == job_uuid,
+                    ResearchJob.tenant_id == tenant_uuid,
+                ).with_for_update()
+            )
+            if job is not None:
+                job.status = "cancelled"
+                job.cancel_requested = True
+                job.result = None
+                job.error_code = None
+                job.completed_at = now
+                job.heartbeat_at = now
+                job.checkpoint = {
+                    "stage": "cancelled",
+                    "progress_percent": 100,
+                    "updated_at": now.isoformat(),
+                }
+                record_event(session, tenant_uuid, "research.cancelled", "research_job", str(job.id))
+        JOBS_COMPLETED.labels("cancelled").inc()
+        logger.info("research_job_cancelled", extra={"job_id": job_id})
+        return {"status": "cancelled"}
     except Exception as exc:
         if trace_span is not None:
             from opentelemetry.trace import Status, StatusCode
@@ -153,10 +254,19 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
             set_tenant_context(session, tenant_uuid)
             job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid, ResearchJob.tenant_id == tenant_uuid).with_for_update())
             if job is not None:
+                now = datetime.now(timezone.utc)
                 job.status = "retrying" if retrying else "failed"
                 job.error_code = type(exc).__name__
+                job.heartbeat_at = now
+                previous = dict(job.checkpoint or {})
+                job.checkpoint = {
+                    **previous,
+                    "stage": "retrying" if retrying else "failed",
+                    "progress_percent": int(previous.get("progress_percent", 0)),
+                    "updated_at": now.isoformat(),
+                }
                 if not retrying:
-                    job.completed_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+                    job.completed_at = now
                 record_event(session, job.tenant_id, "research.retrying" if retrying else "research.failed", "research_job", str(job.id), event_data={"error_code": type(exc).__name__})
         JOBS_COMPLETED.labels("retrying" if retrying else "failed").inc()
         logger.exception("research_job_failed", extra={"job_id": job_id, "error_code": type(exc).__name__})

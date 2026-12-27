@@ -37,6 +37,8 @@ class JobResponse(StrictModel):
     result: dict[str, Any] | None = None
     error_code: str | None = None
     attempts: int
+    checkpoint: dict[str, Any] | None = None
+    heartbeat_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

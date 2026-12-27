@@ -155,5 +155,101 @@ class ResearchEngineTests(unittest.TestCase):
             self.assertIn("sql-pattern", retrieved_ids)
 
 
+    def test_cancellation_is_observed_between_research_stages(self):
+        from usiar.engine import ResearchCancelled
+
+        class FakeGateway:
+            def __init__(self):
+                self.calls = []
+
+            def configured_roles(self):
+                return ["explorer", "theorist", "skeptic", "synthesizer"]
+
+            def run_roles(self, prompts, payload):
+                self.calls.append(tuple(prompts))
+                return {
+                    role: {"hypotheses": [], "experiments": [], "knowledge_gaps": []}
+                    for role in prompts
+                }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gateway = FakeGateway()
+            progress = []
+            engine = ResearchEngine(KnowledgeStore(Path(tmp) / "db.sqlite3"), gateway=gateway)
+            case = ProblemCase(title="Cancellation boundary test")
+
+            with self.assertRaises(ResearchCancelled):
+                engine.research(
+                    case,
+                    cancel_check=lambda: bool(progress and progress[-1] == "discovery"),
+                    progress_callback=progress.append,
+                )
+
+            self.assertEqual(
+                progress,
+                ["profiling", "detectors", "retrieval", "discovery"],
+            )
+            # The explorer/theorist stage completed, but the skeptic stage
+            # was never started after cancellation became visible.
+            self.assertEqual(gateway.calls, [("explorer", "theorist")])
+
+    def test_progress_callback_records_all_stages_when_models_are_unconfigured(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {}, clear=True):
+            progress = []
+            case = ProblemCase(title="Progress boundary test")
+            report = ResearchEngine(KnowledgeStore(Path(tmp) / "db.sqlite3")).research(
+                case,
+                cancel_check=lambda: False,
+                progress_callback=progress.append,
+            )
+
+            self.assertEqual(report.status, "needs_model_or_more_evidence")
+            self.assertEqual(
+                progress,
+                [
+                    "profiling", "detectors", "retrieval", "discovery",
+                    "skeptical_review", "synthesis", "verification",
+                    "knowledge_persistence", "completed",
+                ],
+            )
+
+
+    def test_sandbox_cancellation_aborts_research_without_learning_candidate(self):
+        from usiar.engine import ResearchCancelled
+        from usiar.sandbox import SandboxResult
+
+        class CandidateGateway:
+            def configured_roles(self):
+                return ["explorer", "theorist", "skeptic", "synthesizer"]
+
+            def run_roles(self, prompts, payload):
+                role = next(iter(prompts))
+                if role in {"explorer", "theorist"}:
+                    return {role: {"hypotheses": [], "experiments": [], "knowledge_gaps": []}}
+                if role == "skeptic":
+                    return {role: {"criticisms": [], "counter_hypotheses": [], "discriminating_experiments": [], "unknowns": []}}
+                return {role: {"candidates": [{"summary": "cancelled patch", "mechanism": "test mechanism", "patch": "diff --git a/app.py b/app.py\\n--- a/app.py\\n+++ b/app.py\\n@@ -1 +1 @@\\n-old\\n+new\\n"}], "experiments": [], "uncertainties": [], "next_actions": []}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "project"
+            project.mkdir()
+            store = KnowledgeStore(Path(tmp) / "db.sqlite3")
+            result = SandboxResult(
+                "cancelled", None, "", "", 0.2, ["pytest", "-q"],
+                "cancelled on request", True,
+            )
+            case = ProblemCase(title="Cancel sandbox research", project_root=str(project))
+            with patch("usiar.sandbox.DockerSandbox.run", return_value=result):
+                with self.assertRaises(ResearchCancelled):
+                    ResearchEngine(store, gateway=CandidateGateway()).research(
+                        case,
+                        verification_image="python:3.13-slim@sha256:" + "a" * 64,
+                        verification_command=["pytest", "-q"],
+                        cancel_check=lambda: False,
+                    )
+            self.assertEqual(store.search("test mechanism"), [])
+
+
+
 if __name__ == "__main__":
     unittest.main()
