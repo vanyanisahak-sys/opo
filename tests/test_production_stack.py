@@ -132,14 +132,15 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
         )
         tenant = self._tenant("key-test-" + uuid.uuid4().hex[:8])
-        with self.factory.begin() as session:
-            key_record, raw_key = issue_api_key(session, settings, tenant.id, "ci-test", ["research:read"])
+        with self.admin_factory.begin() as admin_session:
+            key_record, raw_key = issue_api_key(admin_session, settings, tenant.id, "ci-test", ["research:read"])
             self.assertNotIn(raw_key.split(".")[1], key_record.secret_digest)
-            principal = authenticate_api_key(session, settings, raw_key)
+        with self.factory.begin() as runtime_session:
+            principal = authenticate_api_key(runtime_session, settings, raw_key)
             self.assertIsNotNone(principal)
             self.assertEqual(principal.tenant_id, tenant.id)
             self.assertEqual(principal.scopes, frozenset({"research:read"}))
-            self.assertIsNone(authenticate_api_key(session, settings, raw_key + "wrong"))
+            self.assertIsNone(authenticate_api_key(runtime_session, settings, raw_key + "wrong"))
 
     def test_runtime_database_role_is_not_privileged(self):
         from sqlalchemy import text
@@ -183,7 +184,7 @@ class PostgresTenantIsolationTests(unittest.TestCase):
         )
         tenant_a = self._tenant("telemetry-a-" + uuid.uuid4().hex[:8])
         tenant_b = self._tenant("telemetry-b-" + uuid.uuid4().hex[:8])
-        with self.factory.begin() as session:
+        with self.admin_factory.begin() as session:
             _, key_a = issue_api_key(session, settings, tenant_a.id, "telemetry", ["telemetry:write"])
             _, key_b = issue_api_key(session, settings, tenant_b.id, "telemetry", ["telemetry:write"])
         payload = {
@@ -236,7 +237,7 @@ class PostgresTenantIsolationTests(unittest.TestCase):
         )
         tenant_a = self._tenant("api-a-" + uuid.uuid4().hex[:8])
         tenant_b = self._tenant("api-b-" + uuid.uuid4().hex[:8])
-        with self.factory.begin() as session:
+        with self.admin_factory.begin() as session:
             _, key_a = issue_api_key(session, settings, tenant_a.id, "tenant-a", ["research:write", "research:read"])
             _, key_b = issue_api_key(session, settings, tenant_b.id, "tenant-b", ["research:read"])
         app = create_app(settings)
