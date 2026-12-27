@@ -59,6 +59,7 @@ def main() -> int:
             if cursor.fetchone()[0] is not None:
                 cursor.execute(sql.SQL("REVOKE SELECT, UPDATE, DELETE ON TABLE outbox_events FROM {}").format(sql.Identifier(app_user)))
                 cursor.execute(sql.SQL("GRANT INSERT ON TABLE outbox_events TO {}").format(sql.Identifier(app_user)))
+                cursor.execute(sql.SQL("GRANT SELECT (created_at) ON TABLE outbox_events TO {}").format(sql.Identifier(app_user)))
                 cursor.execute(sql.SQL("GRANT SELECT, UPDATE ON TABLE outbox_events TO {}").format(sql.Identifier(dispatcher_user)))
     print("Restricted PostgreSQL roles are ready.")
     return 0
