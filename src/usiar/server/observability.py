@@ -20,6 +20,8 @@ JOBS_COMPLETED = Counter("usiar_jobs_completed_total", "Research jobs completed"
 WORKER_DURATION = Histogram("usiar_worker_job_duration_seconds", "Research job duration")
 OUTBOX_PUBLISHED = Counter("usiar_outbox_events_published_total", "Outbox events published to RQ")
 OUTBOX_FAILED = Counter("usiar_outbox_events_failed_total", "Outbox dispatch failures")
+OUTBOX_DISPATCH_DURATION = Histogram("usiar_outbox_dispatch_duration_seconds", "Transactional outbox dispatch duration")
+OUTBOX_BATCH_SIZE = Histogram("usiar_outbox_batch_size", "Number of outbox events examined per dispatch")
 TELEMETRY_INGESTED = Counter("usiar_runtime_events_ingested_total", "Runtime telemetry events ingested")
 
 
