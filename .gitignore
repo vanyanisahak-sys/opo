@@ -10,3 +10,6 @@ htmlcov/
 .env
 .env.*
 !.env.example
+
+secrets/*
+!secrets/*.example
