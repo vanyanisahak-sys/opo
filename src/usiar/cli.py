@@ -25,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
     research.add_argument("case")
     research.add_argument("--project", help="override project root from case JSON")
     research.add_argument("--db", default=".usiar/knowledge.sqlite3")
+    research.add_argument("--include-source-context", action="store_true", help="allow bounded, redacted project excerpts to be sent to configured model roles")
     knowledge = sub.add_parser("knowledge", help="manage repair-pattern knowledge")
     ksub = knowledge.add_subparsers(dest="knowledge_command", required=True)
     add = ksub.add_parser("add")
@@ -56,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "research":
             case = load_case(args.case)
-            report = ResearchEngine(KnowledgeStore(args.db)).research(case, args.project)
+            report = ResearchEngine(KnowledgeStore(args.db)).research(case, args.project, args.include_source_context)
             _print(report.to_dict())
             return 0 if report.status != "research_incomplete" else 2
         if args.command == "sandbox-run":
