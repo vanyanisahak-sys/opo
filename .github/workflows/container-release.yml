@@ -142,15 +142,42 @@ jobs:
         with:
           version: v3.22.2
 
-      - name: Package versioned Helm chart
+      - name: Login to GHCR for verified image retrieval
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.7
+
+      - name: Verify signed OCI image and SLSA provenance before packaging the chart
+        env:
+          IMAGE_DIGEST: ${{ needs.build-scan-sign.outputs.digest }}
+          IMAGE: ${{ needs.build-scan-sign.outputs.image }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF: ${{ github.ref }}
+        run: |
+          IDENTITY="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/container-release.yml@${GITHUB_REF}"
+          cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer https://token.actions.githubusercontent.com "${IMAGE}@${IMAGE_DIGEST}"
+          cosign verify-attestation --type slsaprovenance --certificate-identity "$IDENTITY" --certificate-oidc-issuer https://token.actions.githubusercontent.com "${IMAGE}@${IMAGE_DIGEST}" > /tmp/usiar-provenance.json
+
+      - name: Package versioned Helm chart pinned to the verified OCI image digest
         env:
           RELEASE_VERSION: ${{ github.ref_name }}
+          IMAGE_DIGEST: ${{ needs.build-scan-sign.outputs.digest }}
         run: |
           VERSION="${RELEASE_VERSION#v}"
+          python scripts/pin_chart_image_digest.py deploy/helm/usiar "$IMAGE_DIGEST"
           helm lint deploy/helm/usiar
+          helm template usiar deploy/helm/usiar --namespace usiar-system > /tmp/usiar-release.yaml
+          grep -F "image: ghcr.io/vanyanisahak-sys/opo@${IMAGE_DIGEST}" /tmp/usiar-release.yaml
           helm package deploy/helm/usiar --version "$VERSION" --app-version "$VERSION"
 
-      - name: Login to GHCR OCI registry
+      - name: Login to GHCR OCI chart registry
         run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
 
       - name: Push Helm chart to GHCR
