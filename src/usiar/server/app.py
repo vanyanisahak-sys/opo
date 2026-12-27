@@ -35,7 +35,7 @@ from .auth import Principal, authenticate_api_key
 from .config import Settings, get_settings
 from .db import build_engine, build_session_factory, set_tenant_context
 from .models import APIKey, KnowledgePattern, OutboxEvent, Project, ResearchJob, RuntimeEvent
-from .observability import HTTP_LATENCY, HTTP_REQUESTS, JOBS_SUBMITTED, configure_logging, configure_tracing, request_id
+from .observability import HTTP_LATENCY, HTTP_REQUESTS, JOBS_SUBMITTED, TELEMETRY_INGESTED, configure_logging, configure_tracing, request_id
 from .rate_limit import RateLimitExceeded, RedisRateLimiter
 from .schemas import JobResponse, KnowledgeReview, ProjectResponse, ResearchSubmission, TelemetryBatch, TelemetryIngestResponse
 from .storage import ArtifactStore
@@ -386,6 +386,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         inserted = session.execute(statement).rowcount or 0
         duplicate_count = len(values) - inserted
+        TELEMETRY_INGESTED.inc(inserted)
         record_event(
             session, principal.tenant_id, "telemetry.ingested", "runtime_event_batch",
             None, principal.key_id, {"accepted": inserted, "duplicates": duplicate_count, "project_id": str(body.project_id) if body.project_id else None},
