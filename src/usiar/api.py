@@ -81,7 +81,15 @@ def create_server(host: str = "127.0.0.1", port: int = 8765, db_path: str | None
                     include_context = value.get("include_source_context", False)
                     if not isinstance(include_context, bool):
                         raise ValueError("include_source_context must be a boolean")
-                    report = engine.research(case, value.get("project_root"), include_context)
+                    verification = value.get("verification")
+                    if verification is not None and not isinstance(verification, dict):
+                        raise ValueError("verification must be an object")
+                    verification = verification or {}
+                    report = engine.research(
+                        case, value.get("project_root"), include_context,
+                        verification.get("image"), verification.get("command"),
+                        int(verification.get("timeout", 300)),
+                    )
                     self._send(200, report.to_dict())
                 elif self.path == "/v1/knowledge/search":
                     query = value.get("query")
