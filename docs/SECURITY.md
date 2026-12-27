@@ -11,6 +11,7 @@
 ## Current safeguards
 
 - Project profiling excludes common secret filenames, private key extensions, symlinks, large files, dependency trees, build products, credential directories, and hidden runtime/cache data.
+- Source excerpts are only selected when the caller explicitly opts in. Excerpts are relevance-ranked, size-bounded, and passed through best-effort literal redaction before model submission.
 - SQLite records have explicit trust states; `verified` requires evidence and verification records.
 - Model output is size-limited, parsed as JSON, and not treated as executable instructions.
 - Local HTTP API binds to loopback by default, requires a bearer token for non-loopback binding, and caps request bodies.
@@ -18,7 +19,7 @@
 
 ## Important limitations
 
-Installed plugins execute as trusted code in the USIAR process; there is no out-of-process plugin isolation. The profiler's filename exclusions are not a complete secret scanner. Users should run a dedicated secret scanner and review prompt payloads. Docker daemon access is privileged and container escapes are possible. Do not run hostile workloads on a valuable host without a hardened disposable VM or remote sandbox. Resource limits are not all portable across Docker hosts. The built-in HTTP service is not production-hardened, and no internet-facing deployment should rely on it alone.
+Installed plugins execute as trusted code in the USIAR process; there is no out-of-process plugin isolation. The profiler and source-context redaction are not complete secret scanners. Redaction may miss custom formats, generated secrets, or unknown key names. Users should run a dedicated secret scanner and review prompt payloads. Docker daemon access is privileged and container escapes are possible. Do not run hostile workloads on a valuable host without a hardened disposable VM or remote sandbox. Resource limits are not all portable across Docker hosts. The built-in HTTP service is not production-hardened, and no internet-facing deployment should rely on it alone.
 
 ## Deployment requirements
 
