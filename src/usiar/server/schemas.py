@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -52,3 +52,18 @@ class ProjectResponse(StrictModel):
 
 class KnowledgeResponse(StrictModel):
     results: list[dict[str, Any]]
+
+
+class KnowledgeReview(StrictModel):
+    decision: Literal["verified", "rejected"]
+    reviewer_note: str = Field(min_length=3, max_length=2000)
+    evidence: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+    verification: list[dict[str, Any]] = Field(default_factory=list, max_length=50)
+
+    @field_validator("verification")
+    @classmethod
+    def require_positive_verification_for_verified(cls, value, info):
+        if info.data.get("decision") == "verified":
+            if not value or not any(item.get("result") in {"passed", "verified", "confirmed"} for item in value):
+                raise ValueError("verified decisions require at least one passing verification record")
+        return value
