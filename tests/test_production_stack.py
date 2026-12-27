@@ -241,18 +241,40 @@ class PostgresTenantIsolationTests(unittest.TestCase):
                 "SELECT "
                 "has_table_privilege(current_user, 'outbox_events', 'INSERT'), "
                 "has_column_privilege(current_user, 'outbox_events', 'tenant_id', 'SELECT'), "
+                "has_column_privilege(current_user, 'outbox_events', 'created_at', 'SELECT'), "
+                "has_column_privilege(current_user, 'outbox_events', 'payload', 'SELECT'), "
                 "CAST(:tenant_id AS uuid) = NULLIF(current_setting('usiar.tenant_id', true), '')::uuid, "
                 "(SELECT string_agg(policyname || ':' || cmd || ':' || array_to_string(roles, ','), '|') "
                 " FROM pg_policies WHERE tablename = 'outbox_events')"
             ), {"tenant_id": str(tenant.id)}).one()
             self.assertTrue(diagnostics[0], f"INSERT privilege missing: {diagnostics}")
             self.assertTrue(diagnostics[1], f"tenant_id column SELECT privilege missing: {diagnostics}")
-            self.assertTrue(diagnostics[2], f"outbox WITH CHECK expression does not match tenant context: {diagnostics}")
-            self.assertIn("application_outbox_insert:INSERT:public", diagnostics[3] or "", f"outbox policy missing: {diagnostics}")
+            self.assertTrue(diagnostics[2], f"created_at column SELECT privilege missing: {diagnostics}")
+            self.assertFalse(diagnostics[3], f"application role must not read outbox payload: {diagnostics}")
+            self.assertTrue(diagnostics[4], f"outbox WITH CHECK expression does not match tenant context: {diagnostics}")
+            self.assertIn("application_outbox_insert:INSERT:usiar_app", diagnostics[5] or "", f"outbox INSERT policy missing: {diagnostics}")
+            self.assertIn("application_outbox_select:SELECT:usiar_app", diagnostics[5] or "", f"outbox SELECT policy missing: {diagnostics}")
+
             event = OutboxEvent(tenant_id=tenant.id, topic="test.rls", aggregate_id=uuid.uuid4(), payload=payload)
             session.add(event)
             session.flush()
             self.assertIsNotNone(event.id)
+
+            # A second tenant can append its own event, but the first tenant
+            # sees only the two explicitly granted metadata columns for its rows.
+            other_tenant = self._tenant("outbox-hidden-" + uuid.uuid4().hex[:8])
+            set_tenant_context(session, other_tenant.id)
+            session.add(OutboxEvent(
+                tenant_id=other_tenant.id,
+                topic="test.other-tenant",
+                aggregate_id=uuid.uuid4(),
+                payload={"tenant_id": str(other_tenant.id)},
+            ))
+            session.flush()
+
+            set_tenant_context(session, tenant.id)
+            visible = session.execute(select(OutboxEvent.tenant_id, OutboxEvent.created_at)).all()
+            self.assertEqual([row.tenant_id for row in visible], [tenant.id])
 
     def test_outbox_rls_rejects_cross_tenant_insert(self):
         tenant_a = self._tenant("outbox-a-" + uuid.uuid4().hex[:8])
