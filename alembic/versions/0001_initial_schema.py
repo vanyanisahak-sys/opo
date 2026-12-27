@@ -67,7 +67,7 @@ def upgrade() -> None:
     # DML grants: API may append outbox events but cannot inspect or publish them.
     op.execute("REVOKE SELECT, UPDATE, DELETE ON TABLE outbox_events FROM usiar_app")
     op.execute("GRANT INSERT ON TABLE outbox_events TO usiar_app")
-    op.execute("GRANT SELECT (created_at) ON TABLE outbox_events TO usiar_app")
+    op.execute("GRANT SELECT (tenant_id, created_at) ON TABLE outbox_events TO usiar_app")
     op.execute("GRANT SELECT, UPDATE ON TABLE outbox_events TO usiar_dispatcher")
 
 
