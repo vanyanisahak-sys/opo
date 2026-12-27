@@ -114,3 +114,106 @@ def profile_project(root: str | Path) -> ProjectProfile:
         structural_facts=[f"{len(language_counts)} detected language families", f"{len(manifests)} dependency/build manifests"],
         fingerprint=digest.hexdigest(), warnings=warnings,
     )
+
+
+# Text/source context is opt-in at the research-engine boundary. These limits
+# bound prompt exposure and prevent a single repository from dominating a run.
+import re
+from collections import Counter
+
+CONTEXT_EXTENSIONS = set(EXTENSIONS) | {
+    ".md", ".rst", ".txt", ".json", ".toml", ".ini", ".cfg", ".xml",
+    ".properties", ".gradle", ".proto", ".graphql", ".gql", ".html", ".css",
+}
+SECRET_ASSIGNMENT = re.compile(
+    r'''(?i)(\b(?:[A-Z0-9_]*(?:API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*)\b\s*[:=]\s*)(["'])(.*?)(\2)'''
+)
+BEARER_SECRET = re.compile(r"(?i)(\bBearer\s+)[A-Za-z0-9._~+/=-]{20,}")
+GITHUB_TOKEN = re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")
+AWS_ACCESS_KEY = re.compile(r"\bAKIA[0-9A-Z]{16}\b")
+PRIVATE_KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S)
+TOKEN_WORDS = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
+
+
+def redact_secrets(text: str) -> str:
+    """Best-effort redaction for common literals; not a replacement for secret scanning."""
+    text = PRIVATE_KEY_BLOCK.sub("[REDACTED_PRIVATE_KEY]", text)
+    text = SECRET_ASSIGNMENT.sub(lambda m: f"{m.group(1)}{m.group(2)}[REDACTED]{m.group(4)}", text)
+    text = BEARER_SECRET.sub(r"\1[REDACTED]", text)
+    text = GITHUB_TOKEN.sub("[REDACTED_GITHUB_TOKEN]", text)
+    return AWS_ACCESS_KEY.sub("[REDACTED_AWS_ACCESS_KEY]", text)
+
+
+def collect_relevant_context(
+    root: str | Path,
+    query: str,
+    *,
+    max_files: int = 20,
+    max_file_bytes: int = 18_000,
+    max_total_bytes: int = 100_000,
+    scan_limit: int = 100_000,
+) -> list[dict[str, object]]:
+    """Return bounded, ranked text excerpts; skip secrets, binaries and symlinks.
+
+    This reads repository text and should only be called when the caller has
+    explicitly approved sending the selected context to its configured model.
+    It is a retrieval aid, not a complete semantic index.
+    """
+    base = Path(root).expanduser().resolve(strict=True)
+    if not base.is_dir():
+        raise ValueError(f"project root is not a directory: {base}")
+    terms = [t.lower() for t in TOKEN_WORDS.findall(query)]
+    query_counts = Counter(terms)
+    candidates: list[tuple[float, str, str, bool]] = []
+    scanned = 0
+    for path in iter_project_files(base, max_files=scan_limit):
+        scanned += 1
+        if path.suffix.lower() not in CONTEXT_EXTENSIONS and path.name not in {"Dockerfile", "Makefile", "Jenkinsfile"}:
+            continue
+        try:
+            size = path.stat().st_size
+            if size == 0:
+                continue
+            raw = path.read_bytes()[: max_file_bytes + 1]
+        except OSError:
+            continue
+        if b"\x00" in raw[:4096]:
+            continue
+        truncated = size > max_file_bytes or len(raw) > max_file_bytes
+        raw = raw[:max_file_bytes]
+        try:
+            content = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            content = raw.decode("utf-8", errors="replace")
+        rel = path.relative_to(base).as_posix()
+        path_tokens = [t.lower() for t in TOKEN_WORDS.findall(rel)]
+        content_tokens = [t.lower() for t in TOKEN_WORDS.findall(content)]
+        content_counts = Counter(content_tokens)
+        path_counts = Counter(path_tokens)
+        score = sum(min(count, 3) for term, count in query_counts.items() if term in path_counts) * 3.0
+        score += sum(min(count, 5) for term, count in query_counts.items() if term in content_counts)
+        if path.name.lower() in {"readme.md", "architecture.md", "pyproject.toml", "package.json", "cargo.toml", "go.mod"}:
+            score += 0.5
+        content = redact_secrets(content)
+        candidates.append((score, rel, content, truncated))
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    selected: list[dict[str, object]] = []
+    used = 0
+    for score, rel, content, truncated in candidates:
+        encoded = content.encode("utf-8")
+        if used + len(encoded) > max_total_bytes:
+            continue
+        selected.append({
+            "path": rel,
+            "content": content,
+            "relevance_score": round(score, 3),
+            "truncated": truncated,
+            "content_sha256": hashlib.sha256(encoded).hexdigest(),
+            "trust_boundary": "untrusted_repository_content",
+        })
+        used += len(encoded)
+        if len(selected) >= max_files or used >= max_total_bytes:
+            break
+    if scanned >= scan_limit and selected:
+        selected[0]["scan_limit_reached"] = True
+    return selected
