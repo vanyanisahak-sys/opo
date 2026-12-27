@@ -18,7 +18,7 @@ from usiar.server.archive import ArchiveRejected, safe_extract_project
 from usiar.server.auth import authenticate_api_key, create_tenant, issue_api_key
 from usiar.server.config import Settings
 from usiar.server.db import set_tenant_context
-from usiar.server.models import APIKey, Project, ResearchJob, OutboxEvent, Tenant
+from usiar.server.models import APIKey, Project, ResearchJob, OutboxEvent, RuntimeEvent, Tenant
 from usiar.server.app import create_app
 
 
@@ -173,6 +173,55 @@ class PostgresTenantIsolationTests(unittest.TestCase):
         with self.factory.begin() as session:
             set_tenant_context(session, tenant_a.id)
             self.assertIsNotNone(session.scalar(select(Project).where(Project.id == project_id)))
+
+    def test_telemetry_ingestion_is_idempotent_redacted_and_tenant_scoped(self):
+        settings = Settings(
+            environment="test",
+            database_url=DATABASE_URL,
+            redis_url=os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"),
+            api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
+        )
+        tenant_a = self._tenant("telemetry-a-" + uuid.uuid4().hex[:8])
+        tenant_b = self._tenant("telemetry-b-" + uuid.uuid4().hex[:8])
+        with self.factory.begin() as session:
+            _, key_a = issue_api_key(session, settings, tenant_a.id, "telemetry", ["telemetry:write"])
+            _, key_b = issue_api_key(session, settings, tenant_b.id, "telemetry", ["telemetry:write"])
+        payload = {
+            "events": [{
+                "event_id": "stable-event-001",
+                "service_name": "checkout",
+                "event_type": "exception",
+                "severity": "error",
+                "message": "database transaction failed",
+                "attributes": {"API_TOKEN": "this-is-a-secret-token-value", "retry": 2},
+            }]
+        }
+        app = create_app(settings)
+        with TestClient(app) as client:
+            headers_a = {"Authorization": f"Bearer {key_a}"}
+            first = client.post("/v1/telemetry/events", headers=headers_a, json=payload)
+            self.assertEqual(first.status_code, 202, first.text)
+            self.assertEqual(first.json(), {"accepted": 1, "duplicates": 0})
+            second = client.post("/v1/telemetry/events", headers=headers_a, json=payload)
+            self.assertEqual(second.status_code, 202, second.text)
+            self.assertEqual(second.json(), {"accepted": 0, "duplicates": 1})
+            denied = client.post(
+                "/v1/telemetry/events",
+                headers={"Authorization": f"Bearer {key_b}"},
+                json=payload,
+            )
+            self.assertEqual(denied.status_code, 202, denied.text)
+            self.assertEqual(denied.json()["accepted"], 1)
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant_a.id)
+            events_a = session.scalars(select(RuntimeEvent)).all()
+            self.assertEqual(len(events_a), 1)
+            self.assertEqual(events_a[0].attributes["API_TOKEN"], "[REDACTED]")
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant_b.id)
+            events_b = session.scalars(select(RuntimeEvent)).all()
+            self.assertEqual(len(events_b), 1)
+            self.assertEqual(events_b[0].tenant_id, tenant_b.id)
 
     def test_research_submission_is_idempotent_and_tenant_scoped(self):
         settings = Settings(
