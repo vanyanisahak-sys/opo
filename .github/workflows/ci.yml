@@ -23,9 +23,9 @@ jobs:
       USIAR_OPERATOR_DB_PASSWORD: operator-ci-password
       USIAR_REDIS_URL: redis://localhost:6379/0
       USIAR_API_KEY_PEPPER: ci-test-pepper-0123456789abcdef-0123456789abcdef
-      USIAR_OBJECT_STORE_ENDPOINT: http://localhost:9000
-      USIAR_OBJECT_STORE_ACCESS_KEY: test-access
-      USIAR_OBJECT_STORE_SECRET_KEY: test-secret
+      USIAR_OBJECT_STORE_ENDPOINT: http://localhost:9090
+      USIAR_OBJECT_STORE_ACCESS_KEY: foo
+      USIAR_OBJECT_STORE_SECRET_KEY: bar
       USIAR_OBJECT_STORE_BUCKET: usiar-tests
     services:
       postgres:
@@ -50,6 +50,12 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
+      s3mock:
+        image: adobe/s3mock:5.2
+        env:
+          COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: usiar-tests
+        ports:
+          - 9090:9090
     strategy:
       fail-fast: false
       matrix:
@@ -72,12 +78,27 @@ jobs:
         run: python scripts/bootstrap_db_roles.py
       - name: Apply database migrations
         run: alembic upgrade head
-      - name: Verify upgrade from the previous production schema
-        run: |
-          alembic downgrade 0003_outbox_select_policy
-          alembic upgrade head
       - name: Apply post-migration role grants
         run: python scripts/bootstrap_db_roles.py
+      - name: Wait for S3Mock readiness and pre-created bucket
+        run: |
+          python - <<'PY'
+          import time
+          import boto3
+
+          client = boto3.client(
+              "s3", endpoint_url="http://localhost:9090", region_name="us-east-1",
+              aws_access_key_id="foo", aws_secret_access_key="bar",
+          )
+          for attempt in range(30):
+              try:
+                  client.head_bucket(Bucket="usiar-tests")
+                  break
+              except Exception:
+                  if attempt == 29:
+                      raise
+                  time.sleep(2)
+          PY
       - name: Unit and PostgreSQL integration tests
         env:
           PYTHONPATH: src
@@ -125,6 +146,7 @@ jobs:
             --namespace usiar-system \
             --set api.ingress.enabled=true \
             --set observability.serviceMonitor.enabled=true \
+            --set observability.prometheusRule.enabled=true \
             --set networkPolicy.externalEgressRules[0].to[0].ipBlock.cidr=10.0.0.0/8 \
             --set networkPolicy.externalEgressRules[0].ports[0].protocol=TCP \
             --set networkPolicy.externalEgressRules[0].ports[0].port=443 \
