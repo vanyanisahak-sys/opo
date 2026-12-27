@@ -43,7 +43,7 @@ def dispatch_once(factory: sessionmaker, redis_client: Redis, settings: Settings
                 try:
                     queue.enqueue_call(
                         func="usiar.server.worker.process_research_job",
-                        args=(str(event.aggregate_id),),
+                        args=(str(event.aggregate_id), str(event.payload["tenant_id"])),
                         job_id=job_id,
                         retry=Retry(max=settings.job_max_retries, interval=[10, 30, 90]),
                         result_ttl=86400,
