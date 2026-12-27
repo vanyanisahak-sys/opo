@@ -237,6 +237,18 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             self.assertEqual(identity[0], "usiar_app")
             self.assertEqual(identity[1], str(tenant.id))
             self.assertEqual(identity[2], str(tenant.id))
+            diagnostics = session.execute(text(
+                "SELECT "
+                "has_table_privilege(current_user, 'outbox_events', 'INSERT'), "
+                "has_column_privilege(current_user, 'outbox_events', 'tenant_id', 'SELECT'), "
+                "CAST(:tenant_id AS uuid) = NULLIF(current_setting('usiar.tenant_id', true), '')::uuid, "
+                "(SELECT string_agg(policyname || ':' || cmd || ':' || array_to_string(roles, ','), '|') "
+                " FROM pg_policies WHERE tablename = 'outbox_events')"
+            ), {"tenant_id": str(tenant.id)}).one()
+            self.assertTrue(diagnostics[0], f"INSERT privilege missing: {diagnostics}")
+            self.assertTrue(diagnostics[1], f"tenant_id column SELECT privilege missing: {diagnostics}")
+            self.assertTrue(diagnostics[2], f"outbox WITH CHECK expression does not match tenant context: {diagnostics}")
+            self.assertIn("application_outbox_insert:INSERT:public", diagnostics[3] or "", f"outbox policy missing: {diagnostics}")
             event = OutboxEvent(tenant_id=tenant.id, topic="test.rls", aggregate_id=uuid.uuid4(), payload=payload)
             session.add(event)
             session.flush()
