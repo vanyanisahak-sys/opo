@@ -13,7 +13,8 @@ MAX_PATCH_FILES = 50
 BLOCKED_NAMES = {
     ".env", ".env.local", ".env.production", ".npmrc", ".pypirc", ".netrc",
     ".git-credentials", "credentials.json", "secrets.json", "service-account.json",
-    "id_rsa", "id_ed25519", "auth.json",
+    "id_rsa", "id_ed25519", "auth.json", "authorized_keys", "known_hosts",
+    ".ssh", ".aws", ".azure", ".kube", ".gnupg", ".docker",
 }
 
 
@@ -30,8 +31,10 @@ def _safe_patch_path(raw: str) -> str | None:
     parsed = PurePosixPath(path)
     if any(part in {"..", ".git"} for part in parsed.parts) or not parsed.parts:
         raise ValueError("patch attempts to modify a path outside the project or Git metadata")
-    if any(part in BLOCKED_NAMES or part.startswith(".env.") for part in parsed.parts):
+    if any(part.lower() in BLOCKED_NAMES or part.lower().startswith(".env.") for part in parsed.parts):
         raise ValueError("patch attempts to modify a protected credential path")
+    if path.lower().endswith((".pem", ".key", ".p12", ".pfx")):
+        raise ValueError("patch attempts to modify a private-key or certificate file")
     return parsed.as_posix()
 
 
