@@ -8,7 +8,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .config import Settings
@@ -63,6 +63,7 @@ def issue_api_key(
         raise ValueError("API key name and valid scopes are required")
     if ttl_days is not None and not 1 <= ttl_days <= 3650:
         raise ValueError("API key TTL must be between 1 and 3650 days")
+    session.execute(text("SELECT set_config('usiar.tenant_id', :tenant_id, true)"), {"tenant_id": str(tenant_id)})
     if session.get(Tenant, tenant_id) is None:
         raise ValueError("tenant does not exist")
     prefix = secrets.token_hex(8)
@@ -87,6 +88,7 @@ def authenticate_api_key(session: Session, settings: Settings, raw: str) -> Prin
         return None
     if len(prefix) != 16 or not secret:
         return None
+    session.execute(text("SELECT set_config('usiar.api_key_prefix', :prefix, true)"), {"prefix": prefix})
     key = session.scalar(select(APIKey).where(APIKey.prefix == prefix, APIKey.active.is_(True)))
     if key is None:
         # Do a dummy MAC to keep invalid-prefix requests closer in cost to valid ones.
@@ -98,6 +100,7 @@ def authenticate_api_key(session: Session, settings: Settings, raw: str) -> Prin
     now = datetime.now(timezone.utc)
     if key.expires_at is not None and key.expires_at <= now:
         return None
+    session.execute(text("SELECT set_config('usiar.tenant_id', :tenant_id, true)"), {"tenant_id": str(key.tenant_id)})
     tenant = session.get(Tenant, key.tenant_id)
     if tenant is None or not tenant.active:
         return None
