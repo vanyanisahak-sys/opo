@@ -55,6 +55,17 @@ new file mode 120000
         with self.assertRaises(ValueError):
             validate_unified_patch(symlink_patch)
 
+    def test_rejects_private_key_file_targets(self):
+        patch = """diff --git a/cert/private.key b/cert/private.key
+--- a/cert/private.key
++++ b/cert/private.key
+@@ -1 +1 @@
+-old
++new
+"""
+        with self.assertRaises(ValueError):
+            validate_unified_patch(patch)
+
     def test_sandbox_rejects_bad_patch_before_docker(self):
         sandbox = DockerSandbox("python:3.13-slim@sha256:" + "a" * 64)
         result = sandbox.run(".", ["python", "-V"], "not a valid patch")
