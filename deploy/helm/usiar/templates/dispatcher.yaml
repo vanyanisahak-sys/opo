@@ -44,7 +44,7 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secretName }}
                   key: USIAR_DISPATCHER_DATABASE_URL
-            {{- include "usiar.commonRuntimeEnv" . | nindent 12 }}
+            {{- include "usiar.dispatcherEnv" . | nindent 12 }}
           ports:
             - name: metrics
               containerPort: {{ .Values.dispatcher.metricsPort }}
