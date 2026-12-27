@@ -242,6 +242,21 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             session.flush()
             self.assertIsNotNone(event.id)
 
+    def test_outbox_rls_rejects_cross_tenant_insert(self):
+        tenant_a = self._tenant("outbox-a-" + uuid.uuid4().hex[:8])
+        tenant_b = self._tenant("outbox-b-" + uuid.uuid4().hex[:8])
+        with self.factory.begin() as session:
+            set_tenant_context(session, tenant_a.id)
+            session.add(OutboxEvent(
+                tenant_id=tenant_b.id,
+                topic="test.cross-tenant",
+                aggregate_id=uuid.uuid4(),
+                payload={"tenant_id": str(tenant_b.id)},
+            ))
+            with self.assertRaises(Exception):
+                session.flush()
+            session.rollback()
+
     def test_research_submission_is_idempotent_and_tenant_scoped(self):
         settings = Settings(
             environment="test",
