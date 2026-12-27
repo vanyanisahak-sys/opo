@@ -43,7 +43,7 @@ def _force_remove_container(docker: str, container_name: str) -> str | None:
         return "The timed-out container was force-removed."
     detail = (cleanup.stderr or cleanup.stdout).decode(errors="replace").strip()
     if "No such container" in detail:
-        return "The timed-out container had already exited and was removed."
+        return "Docker reports no container with that name."
     suffix = f": {detail[:240]}" if detail else ""
     return f"WARNING: Docker did not confirm sandbox container removal{suffix}"
 
@@ -139,18 +139,30 @@ class DockerSandbox:
                     return_code = process.wait(timeout=self.timeout_seconds)
                     status = "passed" if return_code == 0 else "failed"
                 except subprocess.TimeoutExpired:
-                    cleanup_note = _force_remove_container(docker, container_name)
+                    # First remove an already-created container. If Docker is still
+                    # processing the run request, this can race with container creation.
+                    first_cleanup = _force_remove_container(docker, container_name)
                     try:
                         process.wait(timeout=15)
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
+                    # Reconcile after the client can no longer create/start a
+                    # container. This closes the create-vs-rm race above.
+                    final_cleanup = _force_remove_container(docker, container_name)
+                    cleanup_note = (
+                        f"Initial cleanup: {first_cleanup or 'not confirmed'} "
+                        f"Final daemon check after Docker client exit: {final_cleanup or 'not confirmed'}"
+                    )
                     status = "timeout"
                     return_code = None
                 except BaseException:
                     _force_remove_container(docker, container_name)
                     process.kill()
                     process.wait()
+                    # The client may have been racing container creation when the
+                    # first cleanup ran. Check once more after it is definitely stopped.
+                    _force_remove_container(docker, container_name)
                     raise
                 for reader in readers:
                     reader.join(timeout=2)

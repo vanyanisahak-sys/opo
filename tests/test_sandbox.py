@@ -24,7 +24,7 @@ class SandboxPolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sandbox.run(".", "echo hello")
 
-    def test_timeout_force_removes_daemon_container(self):
+    def test_timeout_rechecks_daemon_after_docker_client_exit(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "README.md").write_text("sandbox fixture\n", encoding="utf-8")
             process = MagicMock()
@@ -32,9 +32,16 @@ class SandboxPolicyTests(unittest.TestCase):
             process.stderr = io.BytesIO(b"")
             process.wait.side_effect = [
                 subprocess.TimeoutExpired(["docker", "run"], 1),
+                subprocess.TimeoutExpired(["docker", "run"], 15),
                 -9,
             ]
-            cleanup_result = subprocess.CompletedProcess(
+            first_cleanup = subprocess.CompletedProcess(
+                ["docker", "rm", "--force", "usiar-sandbox-test"],
+                1,
+                b"",
+                b"Error: No such container: usiar-sandbox-test",
+            )
+            final_cleanup = subprocess.CompletedProcess(
                 ["docker", "rm", "--force", "usiar-sandbox-test"],
                 0,
                 b"removed",
@@ -43,20 +50,21 @@ class SandboxPolicyTests(unittest.TestCase):
             with (
                 patch("usiar.sandbox.shutil.which", return_value="/usr/bin/docker"),
                 patch("usiar.sandbox.subprocess.Popen", return_value=process) as popen,
-                patch("usiar.sandbox.subprocess.run", return_value=cleanup_result) as cleanup,
+                patch("usiar.sandbox.subprocess.run", side_effect=[first_cleanup, final_cleanup]) as cleanup,
             ):
                 result = DockerSandbox(self.IMAGE, timeout_seconds=1).run(tmp, ["pytest", "-q"])
 
             self.assertEqual(result.status, "timeout")
             self.assertIn("force-removed", result.note)
-            cleanup.assert_called_once()
-            cleanup_argv = cleanup.call_args.args[0]
-            self.assertEqual(cleanup_argv[:3], ["/usr/bin/docker", "rm", "--force"])
-            self.assertRegex(cleanup_argv[3], r"^usiar-sandbox-[0-9a-f]{32}$")
+            self.assertEqual(cleanup.call_count, 2)
+            first_name = cleanup.call_args_list[0].args[0][3]
+            second_name = cleanup.call_args_list[1].args[0][3]
+            self.assertRegex(first_name, r"^usiar-sandbox-[0-9a-f]{32}$")
+            self.assertEqual(first_name, second_name)
             run_argv = popen.call_args.args[0]
-            self.assertIn("--name", run_argv)
-            self.assertEqual(run_argv[run_argv.index("--name") + 1], cleanup_argv[3])
-            self.assertEqual(process.wait.call_count, 2)
+            self.assertEqual(run_argv[run_argv.index("--name") + 1], first_name)
+            process.kill.assert_called_once()
+            self.assertEqual(process.wait.call_count, 3)
 
 
 if __name__ == "__main__":
