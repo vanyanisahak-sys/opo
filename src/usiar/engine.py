@@ -26,7 +26,18 @@ class ResearchEngine:
         self.gateway = gateway or ChatGateway()
         self.plugins = plugins or PluginRegistry().discover()
 
-    def research(self, case: ProblemCase, project_root: str | None = None, include_source_context: bool = False) -> ResearchReport:
+    def research(
+        self,
+        case: ProblemCase,
+        project_root: str | None = None,
+        include_source_context: bool = False,
+        verification_image: str | None = None,
+        verification_command: list[str] | None = None,
+        verification_timeout: int = 300,
+    ) -> ResearchReport:
+        if verification_image is not None or verification_command is not None:
+            if not verification_image or not isinstance(verification_command, list) or not verification_command or any(not isinstance(part, str) or not part or "\x00" in part for part in verification_command):
+                raise ValueError("automatic verification requires both a digest-pinned image and a non-empty argv command")
         root = project_root or case.project_root
         profile = asdict(profile_project(root)) if root else {}
         query_parts = [case.title, case.expected_behavior or "", case.observed_behavior or ""]
@@ -84,6 +95,27 @@ class ResearchEngine:
                 experiments.append(item)
         uncertainties.extend(str(x) for x in synthesizer.get("uncertainties", []) if isinstance(x, (str, int, float)))
         next_actions = [str(x) for x in synthesizer.get("next_actions", []) if isinstance(x, (str, int, float))]
+        verification_results: list[dict[str, Any]] = []
+        if verification_image and verification_command:
+            if not root:
+                uncertainties.append("Candidate verification was requested but no project root was provided.")
+            else:
+                from .sandbox import DockerSandbox
+                runner = DockerSandbox(verification_image, verification_timeout)
+                for candidate in candidates[:3]:
+                    patch_text = candidate.get("patch")
+                    if not isinstance(patch_text, str) or not patch_text.strip():
+                        candidate["verification_status"] = "skipped_no_patch"
+                        continue
+                    result = runner.run(root, verification_command, patch_text)
+                    verification_results.append({"candidate": candidate.get("summary", "unnamed candidate"), **asdict(result)})
+                    candidate["verification_status"] = result.status
+                    if result.status == "passed":
+                        candidate["status"] = "tests_passed_in_isolated_copy_not_fully_verified"
+                    else:
+                        candidate["status"] = f"verification_{result.status}"
+                if len(candidates) > 3:
+                    uncertainties.append("Only the first three patch candidates were sent to isolated verification in this run.")
         if plugin_errors:
             uncertainties.extend(f"plugin unavailable or failed: {error}" for error in plugin_errors)
         if errors:
@@ -107,6 +139,7 @@ class ResearchEngine:
             case_id=case.case_id, status=status, project_profile=profile, retrieved_patterns=retrieved,
             hypotheses=hypotheses, experiments=experiments, candidates=candidates,
             uncertainties=list(dict.fromkeys(uncertainties)), next_actions=list(dict.fromkeys(next_actions)),
+            verification_results=verification_results,
         )
 
 
