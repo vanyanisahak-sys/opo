@@ -45,10 +45,19 @@ class Settings(BaseSettings):
     def validate_production(self):
         if self.environment.lower() == "production":
             role = self.service_name
-            if not self.database_url.startswith("postgresql"):
-                raise ValueError("production requires PostgreSQL")
-            if "sslmode=verify-full" not in self.database_url:
-                raise ValueError("production PostgreSQL connections must use sslmode=verify-full")
+            try:
+                database_url = urlsplit(self.database_url)
+                database_query = parse_qs(database_url.query, keep_blank_values=True)
+                sslmodes = [value.lower() for value in database_query.get("sslmode", [])]
+                postgres_tls = (
+                    database_url.scheme in {"postgresql", "postgresql+psycopg", "postgresql+psycopg2"}
+                    and bool(database_url.hostname)
+                    and sslmodes == ["verify-full"]
+                )
+            except ValueError:
+                postgres_tls = False
+            if not postgres_tls:
+                raise ValueError("production PostgreSQL connections must use a valid host and exactly one sslmode=verify-full")
             if role in {"usiar-api", "usiar-worker", "usiar-dispatcher"}:
                 try:
                     redis_url = urlsplit(self.redis_url)
