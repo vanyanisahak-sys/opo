@@ -28,7 +28,7 @@ docker compose ps
 curl --fail http://127.0.0.1:8080/health/ready
 ```
 
-The Compose topology includes PostgreSQL, Redis, MinIO, API, worker, dispatcher and the local observability stack. The API binds to loopback at `127.0.0.1:8080`; Grafana is loopback-bound at `127.0.0.1:3000`. The example Compose configuration is a local/development topology; it uses local MinIO and is not a public production installation.
+The Compose topology includes PostgreSQL, Redis, Adobe S3Mock as an S3 API emulator, API, worker, dispatcher and the local observability stack. The API binds to loopback at `127.0.0.1:8080`; Grafana is loopback-bound at `127.0.0.1:3000`. S3Mock is only for local development and integration tests; it is not durable production storage. Production must use an external HTTPS S3-compatible service with versioning and server-side encryption. The example Compose configuration is not a public production installation.
 
 Provision a tenant and issue a scoped key from the operator profile:
 
@@ -83,6 +83,8 @@ Start with [the Helm deployment runbook](deploy/helm/usiar/README.md) and [the p
 USIAR does not claim universal bug detection, formal correctness, or autonomous production repair. Structural/call graphs, cross-language semantic retrieval, generated patches, fuzzing/solver-backed loops, checkpointable cancellation, per-tenant model budgets, hardened remote execution, signed research evidence bundles, automatic canaries/rollback and a public benchmark suite remain future work.
 
 Repository content, telemetry, retrieved documents and model output are untrusted. Plugins execute in-process and must be trusted. Docker sandboxing is not equivalent to a dedicated remote VM. Passing a test suite is evidence, not proof. No candidate repair is silently merged or deployed.
+
+The hosted API currently returns HTTP 501 if patch verification is requested because a remote VM/microVM sandbox is not implemented; it never pretends the Kubernetes worker ran a Docker sandbox. Local CLI sandbox testing remains available. Do not enable hostile-source execution in production until the remote runner is independently hardened and tested.
 
 ## Verification
 
