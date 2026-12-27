@@ -128,6 +128,21 @@ services:
     restart: "no"
     networks: [data]
 
+  db-grants:
+    image: usiar:local
+    command: ["python", "scripts/bootstrap_db_roles.py"]
+    environment:
+      USIAR_MIGRATION_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-usiar}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-usiar}
+      USIAR_RUNTIME_DB_USER: usiar_app
+      USIAR_RUNTIME_DB_PASSWORD: ${POSTGRES_RUNTIME_PASSWORD:?Set POSTGRES_RUNTIME_PASSWORD in .env}
+      USIAR_DISPATCHER_DB_USER: usiar_dispatcher
+      USIAR_DISPATCHER_DB_PASSWORD: ${POSTGRES_DISPATCHER_PASSWORD:?Set POSTGRES_DISPATCHER_PASSWORD in .env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+    networks: [data]
+
   api:
     build: .
     image: usiar:local
@@ -161,7 +176,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
-      migrate:
+      db-grants:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
