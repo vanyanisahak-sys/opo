@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     object_store_access_key: SecretStr = SecretStr("minioadmin")
     object_store_secret_key: SecretStr = SecretStr("minioadmin")
     object_store_secure: bool = False
+    object_store_server_side_encryption: str | None = None
     api_key_pepper: SecretStr = SecretStr("")
     metrics_token: SecretStr | None = None
     cors_origins: list[str] = Field(default_factory=list)
@@ -49,6 +50,10 @@ class Settings(BaseSettings):
                 raise ValueError("production object-store credentials must be changed")
             if not self.database_url.startswith("postgresql"):
                 raise ValueError("production requires PostgreSQL")
+            if not self.object_store_secure:
+                raise ValueError("production object storage must use TLS")
+            if not self.object_store_server_side_encryption:
+                raise ValueError("production requires an object-store encryption policy")
         if self.request_max_bytes < 1024 or self.upload_max_bytes < self.request_max_bytes:
             raise ValueError("request/upload size limits are inconsistent")
         if not 1 <= self.rate_limit_per_minute <= 100_000:
