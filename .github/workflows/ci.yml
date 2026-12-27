@@ -99,6 +99,22 @@ jobs:
             --set modelSecretName=usiar-model-provider-secrets \
             > /tmp/usiar-rendered.yaml
           test -s /tmp/usiar-rendered.yaml
+      - name: Render chart with an immutable image digest
+        run: |
+          DIGEST=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          helm template usiar deploy/helm/usiar \
+            --namespace usiar-system \
+            --set secretName=usiar-app-secrets \
+            --set operatorSecretName=usiar-operator-secrets \
+            --set modelSecretName=usiar-model-provider-secrets \
+            --set image.digest="$DIGEST" \
+            > /tmp/usiar-digest-rendered.yaml
+          grep -F "image: ghcr.io/vanyanisahak-sys/opo@$DIGEST" /tmp/usiar-digest-rendered.yaml
+          if grep -F "image: ghcr.io/vanyanisahak-sys/opo:main" /tmp/usiar-digest-rendered.yaml; then exit 1; fi
+          if helm template usiar deploy/helm/usiar --set image.digest=sha256:invalid >/dev/null 2>&1; then
+            echo "Invalid image.digest was accepted" >&2
+            exit 1
+          fi
       - name: Render chart with ingress and external egress
         run: |
           helm template usiar deploy/helm/usiar \

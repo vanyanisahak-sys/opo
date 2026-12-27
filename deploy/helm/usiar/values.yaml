@@ -5,7 +5,8 @@ replicaCount:
 
 image:
   repository: ghcr.io/vanyanisahak-sys/opo
-  tag: "0.1.0"
+  tag: "main"
+  digest: "" # Optional immutable sha256:<64 lowercase hex>; overrides tag when set.
   pullPolicy: IfNotPresent
   pullSecrets: []
 
