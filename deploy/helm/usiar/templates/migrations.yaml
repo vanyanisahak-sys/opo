@@ -1,0 +1,198 @@
+{{- if .Values.roleBootstrap.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "usiar.fullname" . }}-role-bootstrap-{{ .Release.Revision }}
+  labels:
+    {{- include "usiar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: db-bootstrap
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-20"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.roleBootstrap.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.roleBootstrap.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.roleBootstrap.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "usiar.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: db-bootstrap
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "usiar.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: db-bootstrap
+          image: {{ include "usiar.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "scripts/bootstrap_db_roles.py"]
+          envFrom:
+            - secretRef:
+                name: {{ required "secretName must reference an externally managed Kubernetes Secret" .Values.secretName }}
+          env:
+            - name: USIAR_MIGRATION_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: USIAR_MIGRATION_DATABASE_URL
+            - name: USIAR_RUNTIME_DB_USER
+              value: usiar_app
+            - name: USIAR_RUNTIME_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: USIAR_RUNTIME_DB_PASSWORD
+            - name: USIAR_DISPATCHER_DB_USER
+              value: usiar_dispatcher
+            - name: USIAR_DISPATCHER_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: USIAR_DISPATCHER_DB_PASSWORD
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+{{- end }}
+{{- if .Values.migration.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "usiar.fullname" . }}-migrate-{{ .Release.Revision }}
+  labels:
+    {{- include "usiar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migration
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migration.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migration.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.migration.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "usiar.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migration
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "usiar.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migration
+          image: {{ include "usiar.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c"]
+          args: ["export USIAR_DATABASE_URL=\"$USIAR_MIGRATION_DATABASE_URL\"; alembic upgrade head"]
+          envFrom:
+            - secretRef:
+                name: {{ required "secretName must reference an externally managed Kubernetes Secret" .Values.secretName }}
+          env:
+            - name: USIAR_ENVIRONMENT
+              value: production
+            - name: USIAR_MIGRATION_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: USIAR_MIGRATION_DATABASE_URL
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+{{- end }}
+{{- if .Values.roleBootstrap.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "usiar.fullname" . }}-role-grants-{{ .Release.Revision }}
+  labels:
+    {{- include "usiar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: db-grants
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.roleBootstrap.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.roleBootstrap.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.roleBootstrap.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "usiar.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: db-grants
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "usiar.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: db-grants
+          image: {{ include "usiar.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "scripts/bootstrap_db_roles.py"]
+          envFrom:
+            - secretRef:
+                name: {{ required "secretName must reference an externally managed Kubernetes Secret" .Values.secretName }}
+          env:
+            - name: USIAR_MIGRATION_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: USIAR_MIGRATION_DATABASE_URL
+            - name: USIAR_RUNTIME_DB_USER
+              value: usiar_app
+            - name: USIAR_RUNTIME_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: USIAR_RUNTIME_DB_PASSWORD
+            - name: USIAR_DISPATCHER_DB_USER
+              value: usiar_dispatcher
+            - name: USIAR_DISPATCHER_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: USIAR_DISPATCHER_DB_PASSWORD
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
