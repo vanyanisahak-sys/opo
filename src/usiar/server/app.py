@@ -43,6 +43,54 @@ logger = structlog.get_logger(__name__)
 bearer = HTTPBearer(auto_error=False)
 
 
+class BodyLimitExceeded(Exception):
+    pass
+
+
+class BodySizeLimitMiddleware:
+    """Pure ASGI byte counter; it also bounds chunked uploads without Content-Length."""
+
+    def __init__(self, app, request_limit: int, upload_limit: int):
+        self.app = app
+        self.request_limit = request_limit
+        self.upload_limit = upload_limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        limit = self.upload_limit if scope.get("path") == "/v1/projects" else self.request_limit
+        consumed = 0
+        response_started = False
+
+        async def limited_receive():
+            nonlocal consumed
+            message = await receive()
+            if message["type"] == "http.request":
+                consumed += len(message.get("body", b""))
+                if consumed > limit:
+                    raise BodyLimitExceeded
+            return message
+
+        async def tracked_send(message):
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, tracked_send)
+        except BodyLimitExceeded:
+            if not response_started:
+                body = b'{"error":"request_too_large"}'
+                await send({"type": "http.response.start", "status": 413, "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode()),
+                    (b"cache-control", b"no-store"),
+                ]})
+                await send({"type": "http.response.body", "body": body, "more_body": False})
+
+
 class RequestContextMiddleware(BaseHTTPMiddleware):
     def __init__(self, app, body_limit: int):
         super().__init__(app)
@@ -107,6 +155,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.add_middleware(RequestContextMiddleware, body_limit=settings.request_max_bytes)
+    app.add_middleware(BodySizeLimitMiddleware, request_limit=settings.request_max_bytes, upload_limit=settings.upload_max_bytes + 1024 * 1024)
     if settings.cors_origins:
         app.add_middleware(
             CORSMiddleware, allow_origins=settings.cors_origins,
