@@ -37,6 +37,7 @@ usiar research CASE.json [--project PATH] [--include-source-context]
 usiar knowledge add PATTERN.json
 usiar knowledge search TEXT [--verified-only]
 usiar serve --host 127.0.0.1 --port 8765
+usiar verify-patch PATH --patch-file candidate.diff --image "python:3.13-slim@sha256:<64-hex-digest>" -- python -m unittest
 ```
 
 Docker testing is explicit and opt-in. Supply a locally available image pinned by digest:
