@@ -7,6 +7,7 @@
 - [x] Configurable multi-role OpenAI-compatible model gateway.
 - [x] Research orchestration with explicit unknowns and no-provider fallback.
 - [x] Opt-in disposable Docker command runner.
+- [x] Preflight-validated unified patch application to a disposable copy before explicit test execution.
 - [x] Local loopback-first HTTP API and trusted Python entry-point extension groups.
 - [x] Unit tests and CI workflow.
 
@@ -29,7 +30,7 @@
 - [ ] Experiment design with information-gain scoring and explicit cost/risk budgets.
 - [ ] Reproducible test minimization, delta debugging, fuzzing and metamorphic testing.
 - [ ] CEGIS loop using solver-backed invariants where possible.
-- [ ] Candidate patch generation against disposable worktrees.
+- [ ] Candidate patch generation from agent proposals against disposable worktrees (current version accepts a user-supplied diff for verification).
 - [ ] Patch AST/path validation, no arbitrary script execution, static policy gate.
 - [ ] Independent verification and mutation testing.
 
