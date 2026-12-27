@@ -415,19 +415,18 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             settings = Settings(environment="test")
             self.assertEqual(dispatch_once(self.dispatcher_factory, redis_client, settings), 0)
             self.assertIsNone(queue.fetch_job(job_id))
+            with self.dispatcher_factory() as session:
+                event = session.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id == aggregate_id))
+                self.assertIsNone(event.published_at)
+                self.assertEqual(event.last_error, "permanent:tenant_payload_mismatch")
+                attempts = event.attempts
+            self.assertEqual(dispatch_once(self.dispatcher_factory, redis_client, settings), 0)
+            with self.dispatcher_factory() as session:
+                event = session.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id == aggregate_id))
+                self.assertEqual(event.attempts, attempts)
         finally:
             queue.empty()
             redis_client.close()
-        with self.dispatcher_factory() as session:
-            event = session.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id == aggregate_id))
-            self.assertIsNone(event.published_at)
-            self.assertEqual(event.last_error, "permanent:tenant_payload_mismatch")
-            attempts = event.attempts
-        self.assertEqual(dispatch_once(self.dispatcher_factory, redis_client, Settings(environment="test")), 0)
-        with self.dispatcher_factory() as session:
-            event = session.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id == aggregate_id))
-            self.assertEqual(event.attempts, attempts)
-
 
 
 if __name__ == "__main__":
