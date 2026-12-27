@@ -1,0 +1,61 @@
+"""Validated settings. Secrets are never given insecure production defaults."""
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="USIAR_", env_file=".env", extra="ignore")
+
+    environment: str = "development"
+    service_name: str = "usiar-api"
+    database_url: str = "postgresql+psycopg://usiar:usiar@localhost:5432/usiar"
+    redis_url: str = "redis://localhost:6379/0"
+    object_store_endpoint: str = "http://localhost:9000"
+    object_store_region: str = "us-east-1"
+    object_store_bucket: str = "usiar-artifacts"
+    object_store_access_key: SecretStr = SecretStr("minioadmin")
+    object_store_secret_key: SecretStr = SecretStr("minioadmin")
+    object_store_secure: bool = False
+    api_key_pepper: SecretStr = SecretStr("")
+    metrics_token: SecretStr | None = None
+    cors_origins: list[str] = Field(default_factory=list)
+    request_max_bytes: int = 1_000_000
+    upload_max_bytes: int = 100 * 1024 * 1024
+    archive_max_files: int = 50_000
+    archive_max_unpacked_bytes: int = 1024 * 1024 * 1024
+    workspace_root: Path = Path("/var/lib/usiar/workspaces")
+    job_timeout_seconds: int = 1800
+    job_max_retries: int = 3
+    rate_limit_per_minute: int = 120
+    api_key_default_ttl_days: int = 90
+    otel_enabled: bool = False
+    otel_exporter_otlp_endpoint: str = "http://otel-collector:4318"
+    log_level: str = "INFO"
+
+    @model_validator(mode="after")
+    def validate_production(self):
+        if self.environment.lower() == "production":
+            pepper = self.api_key_pepper.get_secret_value()
+            if len(pepper.encode()) < 32:
+                raise ValueError("USIAR_API_KEY_PEPPER must contain at least 32 bytes in production")
+            if self.object_store_access_key.get_secret_value() in {"minioadmin", ""}:
+                raise ValueError("production object-store credentials must be changed")
+            if self.object_store_secret_key.get_secret_value() in {"minioadmin", ""}:
+                raise ValueError("production object-store credentials must be changed")
+            if not self.database_url.startswith("postgresql"):
+                raise ValueError("production requires PostgreSQL")
+        if self.request_max_bytes < 1024 or self.upload_max_bytes < self.request_max_bytes:
+            raise ValueError("request/upload size limits are inconsistent")
+        if not 1 <= self.rate_limit_per_minute <= 100_000:
+            raise ValueError("rate limit is outside safe bounds")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
