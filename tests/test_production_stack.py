@@ -101,30 +101,58 @@ class ProductionSettingsTests(unittest.TestCase):
 DATABASE_URL = os.getenv("USIAR_TEST_DATABASE_URL")
 ADMIN_DATABASE_URL = os.getenv("USIAR_DATABASE_URL")
 DISPATCHER_DATABASE_URL = os.getenv("USIAR_DISPATCHER_DATABASE_URL")
+OPERATOR_DATABASE_URL = os.getenv("USIAR_OPERATOR_DATABASE_URL")
 
 
 @unittest.skipUnless(DATABASE_URL, "USIAR_TEST_DATABASE_URL is required for PostgreSQL integration tests")
 class PostgresTenantIsolationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not ADMIN_DATABASE_URL or not DISPATCHER_DATABASE_URL:
-            raise unittest.SkipTest("admin and dispatcher PostgreSQL URLs are required")
+        if not ADMIN_DATABASE_URL or not DISPATCHER_DATABASE_URL or not OPERATOR_DATABASE_URL:
+            raise unittest.SkipTest("admin, dispatcher and operator PostgreSQL URLs are required")
         cls.engine = create_engine(DATABASE_URL, pool_pre_ping=True)
         cls.factory = sessionmaker(cls.engine, expire_on_commit=False)
         cls.admin_engine = create_engine(ADMIN_DATABASE_URL, pool_pre_ping=True)
         cls.admin_factory = sessionmaker(cls.admin_engine, expire_on_commit=False)
         cls.dispatcher_engine = create_engine(DISPATCHER_DATABASE_URL, pool_pre_ping=True)
         cls.dispatcher_factory = sessionmaker(cls.dispatcher_engine, expire_on_commit=False)
+        cls.operator_engine = create_engine(OPERATOR_DATABASE_URL, pool_pre_ping=True)
+        cls.operator_factory = sessionmaker(cls.operator_engine, expire_on_commit=False)
 
     @classmethod
     def tearDownClass(cls):
         cls.engine.dispose()
         cls.admin_engine.dispose()
         cls.dispatcher_engine.dispose()
+        cls.operator_engine.dispose()
 
     def _tenant(self, slug: str):
         with self.admin_factory.begin() as session:
             return create_tenant(session, "Test " + slug, slug)
+
+    def test_operator_role_can_provision_tenant_and_key_without_bypassing_rls(self):
+        settings = Settings(
+            environment="test",
+            database_url=OPERATOR_DATABASE_URL,
+            service_name="usiar-operator",
+            api_key_pepper=SecretStr("test-pepper-that-is-long-enough-to-use-48-bytes"),
+        )
+        with self.operator_factory.begin() as session:
+            from sqlalchemy import text
+            role = session.execute(text(
+                "SELECT current_user, rolsuper, rolbypassrls FROM pg_roles "
+                "WHERE rolname = current_user"
+            )).one()
+            self.assertEqual(role[0], "usiar_operator")
+            self.assertFalse(role[1])
+            self.assertFalse(role[2])
+            tenant = create_tenant(session, "Provisioned", "operator-" + uuid.uuid4().hex[:8])
+            record, raw = issue_api_key(session, settings, tenant.id, "initial", ["research:read"])
+            self.assertTrue(raw.startswith("usi_live_"))
+            self.assertEqual(record.tenant_id, tenant.id)
+        with self.operator_factory.begin() as session:
+            with self.assertRaises(Exception):
+                session.scalars(select(Project)).all()
 
     def test_api_keys_are_hashed_and_tenant_bound(self):
         settings = Settings(
