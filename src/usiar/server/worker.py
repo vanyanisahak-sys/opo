@@ -23,7 +23,7 @@ from .config import Settings
 from .db import build_engine, build_session_factory, set_tenant_context
 from .knowledge import PostgresKnowledgeStore
 from .models import Project, ResearchJob, RuntimeEvent
-from .observability import JOBS_COMPLETED, WORKER_DURATION
+from .observability import JOBS_COMPLETED, WORKER_DURATION, configure_worker_tracing
 from .storage import ArtifactStore
 
 logger = logging.getLogger("usiar.worker")
@@ -50,6 +50,8 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
     tenant_uuid = uuid.UUID(tenant_id)
     started = time.monotonic()
     current = get_current_job()
+    trace_span = None
+    trace_scope = None
     try:
         with factory.begin() as session:
             set_tenant_context(session, tenant_uuid)
@@ -69,6 +71,15 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
             payload = dict(job.payload)
             project_id = job.project_id
             record_event(session, tenant_id, "research.started", "research_job", str(job.id))
+        if settings.otel_enabled:
+            from opentelemetry import propagate, trace
+            parent_context = propagate.extract(payload.get("trace_context", {}))
+            trace_span = trace.get_tracer(settings.service_name).start_span(
+                "usiar.research_job", context=parent_context,
+                attributes={"usiar.job_id": job_id, "usiar.tenant_id": str(tenant_uuid)},
+            )
+            trace_scope = trace.use_span(trace_span, end_on_exit=False)
+            trace_scope.__enter__()
         with factory() as session:
             set_tenant_context(session, tenant_uuid)
             project_root = None
@@ -125,6 +136,8 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
                 job.status = "cancelled"
             else:
                 job.status = "completed"
+            if trace_span is not None:
+                trace_span.set_attribute("usiar.report_status", result.get("status", "unknown"))
             job.result = result
             job.error_code = None
             job.completed_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
@@ -132,6 +145,10 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
         JOBS_COMPLETED.labels("completed").inc()
         return {"status": "completed", "report_status": result.get("status")}
     except Exception as exc:
+        if trace_span is not None:
+            from opentelemetry.trace import Status, StatusCode
+            trace_span.record_exception(exc)
+            trace_span.set_status(Status(StatusCode.ERROR, type(exc).__name__))
         retrying = bool(current and getattr(current, "retries_left", 0) > 0)
         with factory.begin() as session:
             set_tenant_context(session, tenant_uuid)
@@ -146,6 +163,10 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
         logger.exception("research_job_failed", extra={"job_id": job_id, "error_code": type(exc).__name__})
         raise
     finally:
+        if trace_scope is not None:
+            trace_scope.__exit__(None, None, None)
+        if trace_span is not None:
+            trace_span.end()
         WORKER_DURATION.observe(time.monotonic() - started)
         engine.dispose()
 
