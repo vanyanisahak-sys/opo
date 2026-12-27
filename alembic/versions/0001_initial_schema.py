@@ -21,7 +21,7 @@ def upgrade() -> None:
 
     # The runtime application role is NOSUPERUSER, NOBYPASSRLS and does not
     # own these tables. FORCE makes the policy apply to the table owner too.
-    for table in ("tenants", "projects", "research_jobs", "audit_events", "knowledge_patterns"):
+    for table in ("tenants", "projects", "research_jobs", "audit_events", "knowledge_patterns", "runtime_events"):
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
         if table == "tenants":
@@ -77,6 +77,7 @@ def downgrade() -> None:
         "tenants": ("tenant_isolation",),
         "projects": ("tenant_isolation",),
         "research_jobs": ("tenant_isolation",),
+        "runtime_events": ("tenant_isolation",),
         "audit_events": ("tenant_isolation",),
         "knowledge_patterns": ("tenant_isolation",),
         "api_keys": ("tenant_key_isolation",),
