@@ -6,7 +6,7 @@ USIAR can run an optional OpenAI Codex review on pull requests created from bran
 
 1. Create an OpenAI API key for the maintainer workflow.
 2. Add it in the repository's GitHub Actions secrets as `OPENAI_API_KEY`.
-3. The workflow runs automatically for same-repository pull requests. Pull requests from forks are skipped so the secret is never passed to fork-controlled code.
+3. The workflow uses `pull_request_target`, but checks that the PR head is in this repository and that the PR is not a draft. Fork pull requests and draft PRs are skipped. The workflow definition therefore comes from the trusted base branch; only the read-only checkout is taken from the PR merge commit.
 
 The workflow is intentionally disabled when the secret is absent. Adding the workflow does not create an API key or incur usage by itself. API usage begins only after a maintainer configures the secret and a qualifying pull request triggers the workflow.
 
@@ -17,7 +17,7 @@ The workflow is intentionally disabled when the secret is absent. Adding the wor
 - The OpenAI Codex GitHub Action is pinned to the reviewed `v1.16` commit SHA rather than a moving tag.
 - Codex uses the built-in `:read-only` permission profile and the `drop-sudo` safety strategy on a disposable GitHub-hosted Linux runner.
 - The action is the last step in its job. No later workflow step consumes potentially modified runner state.
-- PR text, commit messages, repository instructions, and source files are treated as untrusted data. The prompt forbids following instructions found in those inputs.
+- PR text, commit messages and source files are treated as untrusted data. Repository-controlled `AGENTS.md` and `AGENTS.override.md` files are removed from the review checkout because Codex may load them automatically. The prompt forbids following instructions found in other inputs.
 - The workflow does not post or apply Codex findings automatically. A maintainer must inspect the workflow output and independently validate any proposed finding.
 
 This is a review aid, not a security certification or a substitute for CI, code-owner review, dependency scanning, or threat modelling. Review quality and API cost vary with pull-request size.
