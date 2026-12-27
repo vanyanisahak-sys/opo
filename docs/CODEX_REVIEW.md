@@ -6,7 +6,7 @@ USIAR can run an optional OpenAI Codex review on pull requests created from bran
 
 1. Create an OpenAI API key for the maintainer workflow.
 2. Add it in the repository's GitHub Actions secrets as `OPENAI_API_KEY`.
-3. The workflow uses `pull_request_target`, but checks that the PR head is in this repository and that the PR is not a draft. Fork pull requests and draft PRs are skipped. The workflow definition therefore comes from the trusted base branch; only the read-only checkout is taken from the PR merge commit.
+3. The workflow uses the standard `pull_request` event and checks that the PR head is in this repository and that the PR is not a draft. Fork pull requests and draft PRs are skipped; GitHub does not pass repository secrets to fork-triggered `pull_request` workflows. The workflow checks out the PR merge commit read-only and disables persisted Git credentials.
 
 The workflow is intentionally disabled when the secret is absent. Adding the workflow does not create an API key or incur usage by itself. API usage begins only after a maintainer configures the secret and a qualifying pull request triggers the workflow.
 
