@@ -84,5 +84,41 @@ class ResearchEngineTests(unittest.TestCase):
             self.assertNotIn("top-secret-token-value-123", context[0]["content"])
 
 
+    def test_candidate_patch_is_verified_only_with_explicit_image_and_argv(self):
+        from usiar.sandbox import SandboxResult
+        class CandidateGateway:
+            def configured_roles(self):
+                return ["explorer", "theorist", "skeptic", "synthesizer"]
+            def run_roles(self, prompts, payload):
+                role = next(iter(prompts))
+                if role in {"explorer", "theorist"}:
+                    return {role: {"hypotheses": [], "experiments": [], "knowledge_gaps": []}}
+                if role == "skeptic":
+                    return {role: {"criticisms": [], "counter_hypotheses": [], "discriminating_experiments": [], "unknowns": []}}
+                return {role: {"candidates": [{"summary": "Patch candidate", "mechanism": "test mechanism", "patch": "diff --git a/app.py b/app.py\\n--- a/app.py\\n+++ b/app.py\\n@@ -1 +1 @@\\n-old\\n+new\\n"}], "experiments": [], "uncertainties": [], "next_actions": []}}
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "project"
+            project.mkdir()
+            patch_result = SandboxResult("passed", 0, "tests passed", "", 0.1, ["pytest", "-q"], "isolated", True)
+            case = ProblemCase(title="test repair", project_root=str(project))
+            with patch("usiar.sandbox.DockerSandbox.run", return_value=patch_result) as run:
+                report = ResearchEngine(KnowledgeStore(Path(tmp) / "db.sqlite3"), gateway=CandidateGateway()).research(
+                    case, verification_image="python:3.13-slim@sha256:" + "a" * 64,
+                    verification_command=["pytest", "-q"],
+                )
+            run.assert_called_once()
+            self.assertEqual(report.verification_results[0]["status"], "passed")
+            self.assertEqual(report.candidates[0]["status"], "tests_passed_in_isolated_copy_not_fully_verified")
+
+    def test_verification_refuses_missing_test_argv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            case = ProblemCase(title="test verification", project_root=tmp)
+            with patch.dict("os.environ", {}, clear=True):
+                with self.assertRaises(ValueError):
+                    ResearchEngine(KnowledgeStore(Path(tmp) / "db.sqlite3")).research(
+                        case, verification_image="python:3.13-slim@sha256:" + "a" * 64
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()
