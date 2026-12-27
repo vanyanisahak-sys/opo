@@ -390,9 +390,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         statement = pg_insert(RuntimeEvent).values(values).on_conflict_do_nothing(
             index_elements=[RuntimeEvent.tenant_id, RuntimeEvent.event_key]
         )
-        inserted = session.execute(statement).rowcount or 0
+        inserted_ids = session.execute(statement.returning(RuntimeEvent.id)).scalars().all()
+        inserted = len(inserted_ids)
         duplicate_count = len(values) - inserted
-        TELEMETRY_INGESTED.inc(inserted)
+        if inserted:
+            TELEMETRY_INGESTED.inc(inserted)
         record_event(
             session, principal.tenant_id, "telemetry.ingested", "runtime_event_batch",
             None, principal.key_id, {"accepted": inserted, "duplicates": duplicate_count, "project_id": str(body.project_id) if body.project_id else None},
