@@ -1,43 +1,54 @@
 # Architecture
 
-## 1. Problem representation is open-ended
+USIAR has two related execution surfaces: a local research engine and a tenant-scoped asynchronous service. The service adds durable job handling and artifact storage around the research engine; it does not turn model output into trusted code.
 
-USIAR models a problem as a behavioral deviation with an optional explicit expected contract, observed behavior, observations, evidence, environment, and acceptance criteria. It does not require a pre-existing error taxonomy. The domain accepts novel descriptions and mechanisms.
+## 1. Open-ended problem representation
 
-## 2. Three project graphs (target architecture)
+A case describes expected behavior (when known), observed behavior, evidence, environment, hypotheses, experiments, and acceptance criteria. No predefined bug taxonomy is required. Unknowns and competing explanations remain explicit.
 
-The long-term project model combines:
+## 2. Research pipeline
 
-1. **Structural graph** — files, symbols, modules, calls, data dependencies, build targets, services, APIs, data stores, runtime resources.
-2. **Behavioral/causal graph** — events, traces, state transitions, inputs, outputs, temporal relations, observed side effects and candidate causes.
-3. **Specification graph** — user-visible contracts, invariants, authorization rules, safety properties, performance objectives, compatibility requirements and operational constraints.
+`case → project profile → knowledge retrieval → explorer/theorist hypotheses → skeptical critique → synthesis → experiment/verification plan → reviewed learning`
 
-The initial implementation profiles file and manifest structure, offers an explicitly opt-in ranked and redacted source excerpt retriever, imports SARIF 2.1.0 findings through a built-in detector, and exposes trusted entry-point plugin groups for detectors, indexers, retrievers, experiment runners and verifiers. It does not claim to have built semantic or causal graphs yet. Planned adapters include Tree-sitter/SCIP/Joern for structural facts and OpenTelemetry for runtime evidence.
+Explorer searches for related mechanisms and prior art. Theorist proposes explanations beyond familiar taxonomies. Skeptic tries to falsify candidate explanations and identify missing evidence. Synthesizer consolidates the evidence and proposes next steps. These are workflow roles, not proof of independent reasoning; genuine independence requires separate model/provider configurations or deterministic non-LLM validators.
 
-## 3. Research pipeline
+The model gateway accepts OpenAI-compatible endpoints, has bounded responses, expects structured output and treats model responses as untrusted data. Prompts omit source text by default. Source excerpts require explicit opt-in and are bounded and best-effort redacted.
 
-`case → project profile → knowledge retrieval → parallel hypotheses → adversarial critique → candidate synthesis → experiment plan → isolated verification → reviewed learning`
+## 3. Persistence and knowledge
 
-Explorer seeks prior art and transfer analogies. Theorist develops mechanisms beyond known taxonomies. Skeptic searches for counter-hypotheses and falsifying experiments. Synthesizer proposes candidate changes. Their output is advisory and untrusted. A role count is not proof of independence; independence requires separately controlled model/provider configurations or non-LLM validators.
+The CLI supports a local SQLite FTS5/lexical knowledge store. The service uses PostgreSQL as its source of truth, including tenant-scoped knowledge patterns, research jobs, project metadata, audit events, runtime telemetry and a transactional outbox. Knowledge records have `proposed`, `verified` and `rejected` states; a review transition records evidence and reviewer provenance. The state label does not independently prove that evidence is correct.
 
-## 4. Knowledge model
+PostgreSQL row-level security is forced for tenant-owned tables. The API runtime role, dispatcher role and offline operator role are distinct, non-superuser roles without `BYPASSRLS`. The application sets a transaction-local tenant identity and reasserts it immediately before tenant-scoped writes. The dispatcher has a separate table policy for outbox delivery. The API role can read only its own outbox metadata columns needed by SQLAlchemy `INSERT ... RETURNING`; it cannot read event payloads.
 
-A repair pattern stores mechanism, violated invariant, problem, solution, preconditions, limitations, affected languages, evidence, verification and provenance. `proposed`, `verified`, and `rejected` are separate trust states. `verified` records require non-empty evidence and verification. This is a minimum gate, not a guarantee that evidence is correct; stronger provenance signatures and reviewer identities are future work.
+## 4. Asynchronous service topology
 
-The initial store uses SQLite FTS5 when present and lexical fallback otherwise. It is not semantic vector retrieval yet. The `KnowledgeStore` is a replaceable adapter boundary; future implementations can combine BM25, embeddings, source-code structural similarity, graph matching, and verified outcome statistics.
+`client → FastAPI/auth/rate-limit → PostgreSQL transaction(job + audit + outbox) → outbox dispatcher → Redis/RQ → worker → research engine → PostgreSQL result`
 
-## 5. Model integration
+- **API:** API-key authentication, explicit scopes, tenant context, bounded request/upload sizes, archive checks, idempotency keys, request IDs, security headers, CORS allowlist, readiness/liveness endpoints and authenticated metrics.
+- **PostgreSQL:** canonical tenant/job/knowledge/audit state, transactional outbox and RLS.
+- **Object store:** S3-compatible project artifact storage, SHA-256 digest recorded in PostgreSQL and verified again before worker extraction.
+- **Dispatcher:** uses a narrowly scoped database role, row locks with `SKIP LOCKED`, deterministic RQ job identifiers and retry configuration.
+- **Worker:** fetches and verifies the project artifact, builds a disposable workspace, loads bounded telemetry and invokes the research engine. Jobs are retried and state changes are audited.
+- **Redis/RQ:** asynchronous work queue. PostgreSQL remains the source of truth for submitted work.
+- **Observability:** OpenTelemetry traces/logs and Prometheus metrics; local Compose includes Collector, Tempo, Loki, Prometheus and Grafana.
 
-Source contents are omitted from prompts by default. The CLI or API caller must explicitly opt in to bounded source excerpts; redaction is best-effort and does not replace a secret scanner.
+The current cancellation endpoint records a cancellation request; a running engine is not guaranteed to stop immediately. Durable stage checkpoints and stale-worker lease recovery are not implemented yet.
 
-Each research role can use its own OpenAI-compatible chat-completions endpoint and model. The gateway is disabled by default, has bounded response size/time, treats outputs as JSON-only suggestions and never executes commands. Providers with non-compatible APIs need adapters. API keys are read from environment variables only.
+## 5. Artifact and execution boundaries
 
-## 6. Execution and repair boundary
+Project uploads are gzip-tar archives. Extraction rejects absolute/traversal paths, symlinks, hardlinks, special files, duplicate entries and common credential paths, and enforces file-count and unpacked-size limits. Artifact digests are checked again before a worker uses the project.
 
-The local HTTP API is loopback-first, caps incoming request bodies, avoids logging request content and requires a bearer token for non-loopback binding (and for any request when a token is configured). It is not a hardened public service.
+Patch and test verification operates on a disposable copy. The local Docker runner requires a digest-pinned image, disables network access, uses a non-root UID, drops capabilities, limits memory/CPU/PIDs, mounts a temporary writable workspace and attempts daemon-side cleanup on timeout. Docker daemon access remains privileged and container escapes are possible. This is not a hardened hostile-code boundary.
 
-The research engine does not modify project files. The opt-in Docker runner copies the project into a temporary directory and runs a caller-supplied argv in a network-disabled container with reduced capabilities, resource limits and a read-only root filesystem. Candidate patch application, patch path validation, signed provenance, differential/mutation testing, and rollout/rollback orchestration are future milestones. Docker isolation is defense-in-depth, not a formal proof of containment.
+The Helm application chart does not mount the Docker socket or grant privileged host access. A production installation that runs untrusted tests must integrate a separately operated remote VM/microVM sandbox and explicitly allow only its control-plane egress.
 
-## 7. Production target
+## 6. Deployment topology
 
-A production deployment needs authenticated API access, authorization per project, secret management, multi-tenant isolation, audit logs, job queue, durable event ingestion, retention policy, policy engine, reproducible build images, CI integration, rate/cost controls, provider failover, backup/restore, observability, and human approval gates. None is implied by this preview.
+- **Docker Compose:** local integrated stack for PostgreSQL, Redis, MinIO, API, worker, dispatcher and observability. It binds user interfaces to loopback and uses development-mode local dependencies; it is not an internet-facing production deployment.
+- **Kubernetes Helm:** application tier only. It expects external PostgreSQL, Redis and S3-compatible object storage, TLS and certificate verification, secret-manager-backed Kubernetes Secrets, explicit NetworkPolicy egress, ingress/TLS, and a monitoring stack. It includes non-root/read-only pod settings, dropped capabilities, seccomp, probes, HPA/PDB and ordered role/migration hooks.
+
+Container CI builds multi-platform images, scans sources/images and attaches SBOM/provenance; the release path signs the immutable image digest with GitHub OIDC/Cosign. Deployments should pin the published digest, not a mutable tag.
+
+## 7. Remaining production work
+
+The repository contains a production-oriented application tier and release/deployment templates, not a verified hosted service. A production owner must still qualify the external data services, backups/PITR, Redis failover, object-store recovery, secret rotation, ingress/network policy, cost controls, hardened remote sandboxing, load/chaos/security testing, SLOs/alerts and rollback. The research engine also still lacks complete structural/causal graphs, hybrid retrieval, autonomous patch generation and independent benchmark evidence.
