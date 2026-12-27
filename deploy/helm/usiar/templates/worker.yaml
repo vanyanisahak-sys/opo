@@ -53,7 +53,7 @@ spec:
               value: {{ .Values.worker.metricsPort | quote }}
             - name: USIAR_WORKSPACE_ROOT
               value: /var/lib/usiar/workspaces
-            {{- include "usiar.commonRuntimeEnv" . | nindent 12 }}
+            {{- include "usiar.workerEnv" . | nindent 12 }}
           ports:
             - name: metrics
               containerPort: {{ .Values.worker.metricsPort }}
