@@ -6,6 +6,7 @@ future out-of-process plugin protocol is required for untrusted extensions.
 from __future__ import annotations
 
 from importlib.metadata import entry_points
+from inspect import isclass
 from typing import Any, Protocol
 
 
@@ -32,7 +33,7 @@ class PluginRegistry:
             for item in discovered.select(group=group):
                 try:
                     factory = item.load()
-                    plugin = factory() if callable(factory) and not hasattr(factory, "detect") else factory
+                    plugin = factory() if isclass(factory) or (callable(factory) and not hasattr(factory, "detect")) else factory
                     self.plugins[group].append(plugin)
                 except Exception as exc:
                     self.errors.append(f"{group}:{item.name}:{type(exc).__name__}")
