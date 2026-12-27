@@ -5,7 +5,7 @@
 - Repository files, logs, issue text, retrieved documents, and model responses are untrusted input.
 - Secrets and credentials must not be included in prompts, source control, or knowledge records.
 - LLM-generated shell commands are never executed by the core.
-- Candidate patches are suggestions only in this version; no automatic source-tree mutation exists.
+- Candidate patches are suggestions only. Explicit patch verification modifies only a disposable copy; no automatic source-tree mutation exists.
 - Experiments require an explicitly configured isolated runner.
 
 ## Current safeguards
@@ -15,6 +15,7 @@
 - SQLite records have explicit trust states; `verified` requires evidence and verification records.
 - Model output is size-limited, parsed as JSON, and not treated as executable instructions.
 - Local HTTP API binds to loopback by default, requires a bearer token for non-loopback binding, and caps request bodies.
+- Patch verification validates target paths, blocks credential paths, binary patches and mode/symlink changes, then runs `git apply --check` before applying only inside a disposable copy.
 - The Docker runner is opt-in, requires a digest-pinned image, uses a disposable copy, excludes symlinks and common secret files, disables network, runs as an unprivileged UID, drops Linux capabilities, sets resource limits, mounts a temporary writable workspace, and never mounts the Docker socket.
 
 ## Important limitations
