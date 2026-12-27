@@ -35,7 +35,7 @@ from .auth import Principal, authenticate_api_key
 from .config import Settings, get_settings
 from .db import build_engine, build_session_factory, set_tenant_context
 from .models import APIKey, KnowledgePattern, OutboxEvent, Project, ResearchJob, RuntimeEvent
-from .observability import HTTP_LATENCY, HTTP_REQUESTS, JOBS_SUBMITTED, TELEMETRY_INGESTED, configure_logging, configure_tracing, request_id
+from .observability import HTTP_LATENCY, HTTP_REQUESTS, JOBS_SUBMITTED, TELEMETRY_INGESTED, configure_logging, configure_otel_logging, configure_tracing, request_id
 from .rate_limit import RateLimitExceeded, RedisRateLimiter
 from .schemas import JobResponse, KnowledgeReview, ProjectResponse, ResearchSubmission, TelemetryBatch, TelemetryIngestResponse
 from .storage import ArtifactStore
@@ -142,9 +142,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.redis = redis_client
         app.state.rate_limiter = RedisRateLimiter(redis_client, settings.rate_limit_per_minute)
         app.state.artifacts = artifact_store
+        log_provider = None
         if settings.otel_enabled:
             configure_tracing(app, engine, settings.service_name, settings.otel_exporter_otlp_endpoint)
+            log_provider = configure_otel_logging(settings.service_name, settings.otel_exporter_otlp_endpoint)
         yield
+        if log_provider is not None:
+            log_provider.force_flush(timeout_millis=5000)
+            log_provider.shutdown()
         redis_client.close()
         engine.dispose()
 
