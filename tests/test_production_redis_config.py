@@ -37,6 +37,18 @@ class ProductionRedisConfigurationTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.make_settings("rediss://[invalid")
 
+    def test_rejects_redis_url_that_disables_certificate_verification(self):
+        unsafe_urls = (
+            "rediss://usiar:redis-password@redis.example.com:6380/0?ssl_cert_reqs=none",
+            "rediss://usiar:redis-password@redis.example.com:6380/0?ssl_check_hostname=false",
+            "rediss://usiar:redis-password@redis.example.com:6380/0?ssl_cert_reqs=optional",
+        )
+        for redis_url in unsafe_urls:
+            with self.subTest(redis_url=redis_url):
+                with self.assertRaisesRegex(ValidationError, "certificate and hostname verification"):
+                    self.make_settings(redis_url)
+
+
 
 if __name__ == "__main__":
     unittest.main()
