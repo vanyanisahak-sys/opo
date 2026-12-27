@@ -104,7 +104,8 @@ operatorJob:
   backoffLimit: 1
   activeDeadlineSeconds: 300
   ttlSecondsAfterFinished: 86400
-  command: ["python", "-m", "usiar.server.admin"]
+  # Set a deliberate one-off command when enabling; plaintext API keys are printed once.
+  command: ["python", "-m", "usiar.server.admin", "--help"]
 
 migration:
   enabled: true
