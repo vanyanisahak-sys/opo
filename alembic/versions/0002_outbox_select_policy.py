@@ -47,6 +47,9 @@ def upgrade() -> None:
     )
     op.alter_column("outbox_events", "tenant_id", existing_type=sa.Uuid(), nullable=False)
 
+    # Re-inspect after adding the column so this also supports databases where
+    # the previous revision created the table without the tenant FK/index.
+    inspector = sa.inspect(bind)
     foreign_keys = inspector.get_foreign_keys("outbox_events")
     has_tenant_fk = any(
         fk.get("constrained_columns") == ["tenant_id"]
@@ -96,7 +99,6 @@ def downgrade() -> None:
     op.execute("DROP POLICY IF EXISTS application_outbox_insert ON outbox_events")
     op.execute(
         "CREATE POLICY application_outbox_insert ON outbox_events "
-        "FOR INSERT TO usiar_app "
+        "FOR INSERT TO PUBLIC "
         f"WITH CHECK (tenant_id = {_TENANT_CONTEXT})"
     )
-    op.execute("REVOKE SELECT (tenant_id) ON TABLE outbox_events FROM usiar_app")
