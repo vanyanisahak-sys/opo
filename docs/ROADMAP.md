@@ -45,8 +45,8 @@ A checkbox means the implementation and its evidence exist in this repository. I
 - [ ] Candidate patch generation against disposable worktrees (today the service verifies caller-provided test/patch inputs; it does not auto-repair source trees).
 - [ ] AST-aware patch/path validation, deterministic policy gate and mutation testing.
 - [ ] Independent verification with genuinely separate model/provider configurations and non-LLM validators.
-- [x] Durable stage checkpoints, tenant-scoped progress visibility and cooperative cancellation between pipeline stages.
-- [ ] Forced interruption of in-flight provider/sandbox calls, stale-running-job recovery and queue-depth autoscaling.
+- [x] Durable stage checkpoints, tenant-scoped progress visibility, cooperative stage cancellation and active Docker sandbox cancellation.
+- [ ] Immediate interruption of in-flight provider HTTP requests, stale-running-job recovery and queue-depth autoscaling.
 
 ## Production qualification still required
 
