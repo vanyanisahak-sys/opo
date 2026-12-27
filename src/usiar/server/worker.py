@@ -22,7 +22,7 @@ from .audit import record_event
 from .config import Settings
 from .db import build_engine, build_session_factory, set_tenant_context
 from .knowledge import PostgresKnowledgeStore
-from .models import Project, ResearchJob
+from .models import Project, ResearchJob, RuntimeEvent
 from .observability import JOBS_COMPLETED, WORKER_DURATION
 from .storage import ArtifactStore
 
@@ -72,6 +72,22 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
         with factory() as session:
             set_tenant_context(session, tenant_uuid)
             project_root = None
+            telemetry_query = select(RuntimeEvent).where(RuntimeEvent.tenant_id == tenant_uuid)
+            if project_id:
+                telemetry_query = telemetry_query.where(RuntimeEvent.project_id == project_id)
+            telemetry_rows = session.scalars(
+                telemetry_query.order_by(RuntimeEvent.occurred_at.desc()).limit(500)
+            ).all()
+            runtime_events = [
+                {
+                    "service_name": event.service_name, "event_type": event.event_type,
+                    "severity": event.severity, "message": event.message,
+                    "occurred_at": event.occurred_at.isoformat(),
+                    "trace_id": event.trace_id, "span_id": event.span_id,
+                    "attributes": event.attributes,
+                }
+                for event in telemetry_rows
+            ]
             if project_id:
                 project = session.scalar(select(Project).where(Project.id == project_id, Project.tenant_id == tenant_id, Project.status == "ready"))
                 if project is None:
@@ -89,6 +105,7 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
                         verification_image=payload.get("verification_image"),
                         verification_command=payload.get("verification_command"),
                         verification_timeout=int(payload.get("verification_timeout", 300)),
+                        runtime_events=runtime_events,
                     )
                     result = report.to_dict()
             else:
@@ -96,7 +113,7 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
                 case_data["project_root"] = None
                 case = ProblemCase.from_dict(case_data)
                 store = PostgresKnowledgeStore(session, tenant_id)
-                report = ResearchEngine(store).research(case)
+                report = ResearchEngine(store).research(case, runtime_events=runtime_events)
                 result = report.to_dict()
             session.commit()
         with factory.begin() as session:
@@ -117,7 +134,8 @@ def process_research_job(job_id: str, tenant_id: str) -> dict[str, Any]:
     except Exception as exc:
         retrying = bool(current and getattr(current, "retries_left", 0) > 0)
         with factory.begin() as session:
-            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid).with_for_update())
+            set_tenant_context(session, tenant_uuid)
+            job = session.scalar(select(ResearchJob).where(ResearchJob.id == job_uuid, ResearchJob.tenant_id == tenant_uuid).with_for_update())
             if job is not None:
                 job.status = "retrying" if retrying else "failed"
                 job.error_code = type(exc).__name__
