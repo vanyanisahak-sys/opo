@@ -75,3 +75,35 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
+
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Lint Helm chart
+        run: helm lint deploy/helm/usiar
+      - name: Render default production chart
+        run: |
+          helm template usiar deploy/helm/usiar \
+            --namespace usiar-system \
+            --set secretName=usiar-app-secrets \
+            --set operatorSecretName=usiar-operator-secrets \
+            --set modelSecretName=usiar-model-provider-secrets \
+            > /tmp/usiar-rendered.yaml
+          test -s /tmp/usiar-rendered.yaml
+      - name: Render chart with ingress and external egress
+        run: |
+          helm template usiar deploy/helm/usiar \
+            --namespace usiar-system \
+            --set api.ingress.enabled=true \
+            --set observability.serviceMonitor.enabled=true \
+            --set networkPolicy.externalEgressRules[0].to[0].ipBlock.cidr=10.0.0.0/8 \
+            --set networkPolicy.externalEgressRules[0].ports[0].protocol=TCP \
+            --set networkPolicy.externalEgressRules[0].ports[0].port=443 \
+            > /tmp/usiar-rendered-ingress.yaml
+          test -s /tmp/usiar-rendered-ingress.yaml
