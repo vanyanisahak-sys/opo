@@ -131,4 +131,4 @@ class DockerSandbox:
                     note += f" Verified against disposable patch affecting {len(patched_files)} file(s)."
                 return SandboxResult(status, return_code, stdout, stderr, time.monotonic() - started, list(command), note, bool(patched_files))
             except OSError as exc:
-                return SandboxResult("error", None, "", type(exc).__name__, time.monotonic() - started, list(command), "Docker invocation failed.")
+                return SandboxResult("error", None, "", type(exc).__name__, time.monotonic() - started, list(command), "Docker invocation failed.", bool(locals().get("patched_files", [])))
