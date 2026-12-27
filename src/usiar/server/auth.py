@@ -40,6 +40,14 @@ def create_tenant(session: Session, name: str, slug: str) -> Tenant:
     return tenant
 
 
+ALLOWED_SCOPES = frozenset({
+    "projects:read", "projects:write",
+    "research:read", "research:write",
+    "knowledge:read", "knowledge:review",
+    "keys:manage",
+})
+
+
 def issue_api_key(
     session: Session,
     settings: Settings,
@@ -51,8 +59,10 @@ def issue_api_key(
     pepper = settings.api_key_pepper.get_secret_value()
     if len(pepper.encode()) < 32:
         raise ValueError("USIAR_API_KEY_PEPPER must contain at least 32 bytes before issuing API keys")
-    if not name.strip() or not scopes or any(not isinstance(scope, str) or not scope for scope in scopes):
-        raise ValueError("API key name and scopes are required")
+    if not name.strip() or not scopes or any(not isinstance(scope, str) or scope not in ALLOWED_SCOPES for scope in scopes):
+        raise ValueError("API key name and valid scopes are required")
+    if ttl_days is not None and not 1 <= ttl_days <= 3650:
+        raise ValueError("API key TTL must be between 1 and 3650 days")
     if session.get(Tenant, tenant_id) is None:
         raise ValueError("tenant does not exist")
     prefix = secrets.token_hex(8)
