@@ -52,6 +52,19 @@ Inspect outbox_events.attempts, last_error, tenant_id, topic and aggregate_id us
 
 A duplicate RQ job ID is expected during dispatcher retry after a crash between Redis enqueue and PostgreSQL acknowledgement. The dispatcher must treat a known existing job as an idempotent success. Unexpected topic names or tenant/payload mismatches should be quarantined and investigated, not silently published.
 
+## Outbox backlog
+
+Alerts: USIAROutboxBacklogHigh, USIAROutboxOldestPendingAgeHigh
+
+Inspect `usiar_outbox_pending_events` and `usiar_outbox_oldest_pending_age_seconds` on the dispatcher metrics endpoint. A rising count with an increasing oldest-event age indicates committed work is not being published promptly. Check dispatcher pod readiness/restarts, PostgreSQL connectivity and lock contention, Redis availability, and enqueue latency. Do not delete pending outbox rows to clear a backlog; repair the dependency and allow deterministic dispatch retries to drain it.
+
+
+## Outbox quarantined events
+
+Alert: USIAROutboxQuarantinedEvents
+
+The `usiar_outbox_quarantined_events` gauge counts unpublished events whose `last_error` begins with `permanent:`. Inspect the affected event's topic, tenant_id, aggregate_id and sanitized error reason using the dispatcher role. Compare the immutable event tenant column with the referenced research job. Correct the producer/schema mismatch and use a reviewed operator procedure to replay only the intended event; do not bulk-clear quarantine markers.
+
 ## Tenant isolation / RLS failures
 
 Do not disable RLS, remove FORCE ROW LEVEL SECURITY, or grant BYPASSRLS to application roles.
