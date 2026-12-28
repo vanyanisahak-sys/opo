@@ -98,6 +98,8 @@ class Settings(BaseSettings):
             raise ValueError("request/upload size limits are inconsistent")
         if not 1 <= self.rate_limit_per_minute <= 100_000:
             raise ValueError("rate limit is outside safe bounds")
+        if not 1 <= self.job_timeout_seconds <= 86400:
+            raise ValueError("job timeout must be between 1 and 86400 seconds")
         if not 0 <= self.job_max_retries <= 10:
             raise ValueError("job retry count must be between 0 and 10")
         return self
