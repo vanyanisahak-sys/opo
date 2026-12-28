@@ -14,13 +14,17 @@ from datetime import datetime, timezone
 from redis import Redis
 from rq import Queue, Retry
 from rq.exceptions import DuplicateJobError
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import sessionmaker
 
 from .config import Settings
 from .db import build_engine, build_session_factory
 from .models import OutboxEvent
-from .observability import OUTBOX_BATCH_SIZE, OUTBOX_DISPATCH_DURATION, OUTBOX_FAILED, OUTBOX_PUBLISHED, configure_otel_logging, configure_worker_tracing
+from .observability import (
+    OUTBOX_BATCH_SIZE, OUTBOX_DISPATCH_DURATION, OUTBOX_FAILED,
+    OUTBOX_OLDEST_PENDING_AGE, OUTBOX_PENDING_EVENTS, OUTBOX_PUBLISHED,
+    OUTBOX_QUARANTINED_EVENTS, configure_otel_logging, configure_worker_tracing,
+)
 
 logger = logging.getLogger("usiar.outbox")
 
@@ -34,6 +38,26 @@ def dispatch_once(factory: sessionmaker, redis_client: Redis, settings: Settings
     published = 0
     queue = Queue("usiar:research", connection=redis_client, default_timeout=settings.job_timeout_seconds)
     with factory.begin() as session:
+        pending_filter = (
+            OutboxEvent.published_at.is_(None)
+            & or_(OutboxEvent.last_error.is_(None), ~OutboxEvent.last_error.like("permanent:%"))
+        )
+        pending_count, oldest_created_at = session.execute(
+            select(func.count(OutboxEvent.id), func.min(OutboxEvent.created_at)).where(pending_filter)
+        ).one()
+        OUTBOX_PENDING_EVENTS.set(int(pending_count or 0))
+        if oldest_created_at is None:
+            OUTBOX_OLDEST_PENDING_AGE.set(0)
+        else:
+            age = max(0.0, (datetime.now(timezone.utc) - oldest_created_at).total_seconds())
+            OUTBOX_OLDEST_PENDING_AGE.set(age)
+        quarantined_count = session.scalar(
+            select(func.count(OutboxEvent.id)).where(
+                OutboxEvent.published_at.is_(None),
+                OutboxEvent.last_error.like("permanent:%"),
+            )
+        )
+        OUTBOX_QUARANTINED_EVENTS.set(int(quarantined_count or 0))
         events = session.scalars(
             select(OutboxEvent).where(
                 OutboxEvent.published_at.is_(None),

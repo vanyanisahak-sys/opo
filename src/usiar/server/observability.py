@@ -6,7 +6,7 @@ import os
 import uuid
 
 import structlog
-from prometheus_client import Counter, Histogram
+from prometheus_client import Counter, Gauge, Histogram
 
 
 HTTP_REQUESTS = Counter(
@@ -20,6 +20,9 @@ JOBS_COMPLETED = Counter("usiar_jobs_completed_total", "Research jobs completed"
 WORKER_DURATION = Histogram("usiar_worker_job_duration_seconds", "Research job duration")
 OUTBOX_PUBLISHED = Counter("usiar_outbox_events_published_total", "Outbox events published to RQ")
 OUTBOX_FAILED = Counter("usiar_outbox_events_failed_total", "Outbox dispatch failures")
+OUTBOX_PENDING_EVENTS = Gauge("usiar_outbox_pending_events", "Non-quarantined outbox events waiting for dispatch")
+OUTBOX_OLDEST_PENDING_AGE = Gauge("usiar_outbox_oldest_pending_age_seconds", "Age of the oldest non-quarantined pending outbox event")
+OUTBOX_QUARANTINED_EVENTS = Gauge("usiar_outbox_quarantined_events", "Outbox events quarantined after permanent validation failures")
 OUTBOX_DISPATCH_DURATION = Histogram("usiar_outbox_dispatch_duration_seconds", "Transactional outbox dispatch duration")
 OUTBOX_BATCH_SIZE = Histogram("usiar_outbox_batch_size", "Number of outbox events examined per dispatch")
 TELEMETRY_INGESTED = Counter("usiar_runtime_events_ingested_total", "Runtime telemetry events ingested")

@@ -95,7 +95,7 @@ The hosted worker never mounts the Docker socket or executes untrusted project c
 - [x] Persist tenant-scoped stage checkpoints, progress and heartbeat timestamps for research jobs.
 - [x] Expose tenant-scoped progress and support queued/active cooperative cancellation, including cancellation during local Docker verification.
 - [ ] Add graceful worker shutdown and stale in-flight job recovery/lease reconciliation.
-- [ ] Add outbox backlog age, oldest pending event and permanent-failure metrics.
+- [x] Add outbox backlog count, oldest pending event age and quarantined-event gauges with Prometheus alerts.
 - [ ] Add idempotent artifact garbage collection and tenant deletion lifecycle.
 - [ ] Add database migration compatibility tests for upgrades from every supported revision.
 - [ ] Add backup/restore automation and test fixtures for PostgreSQL, Redis and object storage.
