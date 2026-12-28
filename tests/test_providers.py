@@ -13,7 +13,8 @@ class ProviderParsingTests(unittest.TestCase):
         self.assertEqual(_parse_json_object('{"hypotheses": []}'), {"hypotheses": []})
 
     def test_parses_json_fence(self):
-        self.assertEqual(_parse_json_object('```json\\n{"candidates": []}\\n```'), {"candidates": []})
+        response = "```json" + chr(10) + '{ "candidates": [] }' + chr(10) + "```"
+        self.assertEqual(_parse_json_object(response), {"candidates": []})
 
     def test_rejects_non_object(self):
         with self.assertRaises(ProviderError):
@@ -65,12 +66,10 @@ class ProviderRequestTests(unittest.TestCase):
             cancel_poll_interval=0.01,
             transport=httpx.MockTransport(slow_handler),
         )
-        checks = 0
+        cancel_at = time.monotonic() + 0.1
 
         def cancel_check():
-            nonlocal checks
-            checks += 1
-            return checks >= 2
+            return time.monotonic() >= cancel_at
 
         started_at = time.monotonic()
         with patch.dict(
