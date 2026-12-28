@@ -79,4 +79,34 @@ spec:
             summary: "USIAR outbox dispatcher is failing to enqueue jobs"
             description: "Check Redis connectivity, dispatcher database grants and outbox last_error metadata."
             runbook_url: "https://github.com/vanyanisahak-sys/opo/blob/main/docs/OPERATIONS.md#outbox-failures"
+        - alert: USIAROutboxBacklogHigh
+          expr: usiar_outbox_pending_events > 100
+          for: 5m
+          labels:
+            severity: warning
+            service: usiar-dispatcher
+          annotations:
+            summary: "USIAR outbox backlog is above 100 events"
+            description: "Inspect dispatcher health, Redis enqueue latency and oldest pending event age."
+            runbook_url: "https://github.com/vanyanisahak-sys/opo/blob/main/docs/OPERATIONS.md#outbox-backlog"
+        - alert: USIAROutboxOldestPendingAgeHigh
+          expr: usiar_outbox_oldest_pending_age_seconds > 300
+          for: 5m
+          labels:
+            severity: warning
+            service: usiar-dispatcher
+          annotations:
+            summary: "The oldest USIAR outbox event is over five minutes old"
+            description: "Committed research submissions may be waiting too long for queue dispatch."
+            runbook_url: "https://github.com/vanyanisahak-sys/opo/blob/main/docs/OPERATIONS.md#outbox-backlog"
+        - alert: USIAROutboxQuarantinedEvents
+          expr: usiar_outbox_quarantined_events > 0
+          for: 1m
+          labels:
+            severity: critical
+            service: usiar-dispatcher
+          annotations:
+            summary: "USIAR has quarantined permanent outbox events"
+            description: "Inspect permanent outbox errors and reconcile affected research jobs."
+            runbook_url: "https://github.com/vanyanisahak-sys/opo/blob/main/docs/OPERATIONS.md#outbox-quarantined-events"
 {{- end }}
