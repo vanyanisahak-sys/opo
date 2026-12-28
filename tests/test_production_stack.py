@@ -522,6 +522,54 @@ class PostgresTenantIsolationTests(unittest.TestCase):
             queue.empty()
             redis_client.close()
 
+    def test_outbox_metrics_report_pending_age_and_quarantined_events(self):
+        from datetime import datetime, timedelta, timezone
+        from redis import Redis
+        from usiar.server.observability import (
+            OUTBOX_OLDEST_PENDING_AGE,
+            OUTBOX_PENDING_EVENTS,
+            OUTBOX_QUARANTINED_EVENTS,
+        )
+        from usiar.server.outbox import dispatch_once
+
+        tenant = self._tenant("outbox-metrics-" + uuid.uuid4().hex[:8])
+        event_id = uuid.uuid4()
+        now = datetime.now(timezone.utc)
+        with self.admin_factory.begin() as session:
+            session.add(OutboxEvent(
+                id=event_id,
+                tenant_id=tenant.id,
+                topic="unsupported.metrics.test",
+                aggregate_id=uuid.uuid4(),
+                payload={"tenant_id": str(tenant.id)},
+                created_at=now - timedelta(minutes=10),
+            ))
+
+        redis_client = Redis.from_url(os.getenv("USIAR_REDIS_URL", "redis://localhost:6379/0"))
+        settings = Settings(environment="test")
+        try:
+            dispatch_once(self.dispatcher_factory, redis_client, settings, batch_size=10000)
+            pending_after_dispatch = OUTBOX_PENDING_EVENTS._value.get()
+            self.assertGreaterEqual(pending_after_dispatch, 1)
+            self.assertGreaterEqual(OUTBOX_OLDEST_PENDING_AGE._value.get(), 590)
+
+            # The first scrape is taken before this permanent event is moved
+            # to quarantine. A second dispatcher pass must report it separately.
+            dispatch_once(self.dispatcher_factory, redis_client, settings, batch_size=10000)
+            self.assertEqual(OUTBOX_PENDING_EVENTS._value.get(), 0)
+            self.assertGreaterEqual(OUTBOX_QUARANTINED_EVENTS._value.get(), 1)
+
+            with self.dispatcher_factory() as session:
+                event = session.scalar(select(OutboxEvent).where(OutboxEvent.id == event_id))
+                self.assertIsNone(event.published_at)
+                self.assertEqual(event.last_error, "permanent:unsupported_topic")
+        finally:
+            redis_client.close()
+            with self.admin_factory.begin() as session:
+                event = session.get(OutboxEvent, event_id)
+                if event is not None:
+                    session.delete(event)
+
     def test_api_rejects_patch_verification_without_remote_sandbox(self):
         settings = Settings(
             environment="test",
