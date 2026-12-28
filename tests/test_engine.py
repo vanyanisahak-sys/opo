@@ -251,5 +251,32 @@ class ResearchEngineTests(unittest.TestCase):
 
 
 
+    def test_provider_request_cancellation_is_translated_into_research_cancellation(self):
+        from usiar.engine import ResearchCancelled
+        from usiar.providers import ChatGateway, ProviderCancelled
+
+        class CancellableGateway(ChatGateway):
+            def __init__(self):
+                super().__init__()
+                self.received_cancel_check = None
+
+            def configured_roles(self):
+                return ["explorer", "theorist", "skeptic", "synthesizer"]
+
+            def run_roles(self, prompts, payload, cancel_check=None):
+                self.received_cancel_check = cancel_check
+                raise ProviderCancelled("cancelled provider request")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gateway = CancellableGateway()
+            case = ProblemCase(title="Cancellation during model request")
+            engine = ResearchEngine(KnowledgeStore(Path(tmp) / "db.sqlite3"), gateway=gateway)
+
+            with self.assertRaises(ResearchCancelled):
+                engine.research(case, cancel_check=lambda: False)
+
+            self.assertTrue(callable(gateway.received_cancel_check))
+
+
 if __name__ == "__main__":
     unittest.main()
