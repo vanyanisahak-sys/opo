@@ -126,12 +126,12 @@ jobs:
           test -s /tmp/usiar-rendered.yaml
           grep -F "terminationGracePeriodSeconds: 1860" /tmp/usiar-rendered.yaml
           grep -F "name: USIAR_JOB_TIMEOUT_SECONDS" /tmp/usiar-rendered.yaml
-          helm template usiar deploy/helm/usiar \\
-            --namespace usiar-system \\
-            --set secretName=usiar-app-secrets \\
-            --set operatorSecretName=usiar-operator-secrets \\
-            --set modelSecretName=usiar-model-provider-secrets \\
-            --set jobTimeoutSeconds=300 \\
+          helm template usiar deploy/helm/usiar \
+            --namespace usiar-system \
+            --set secretName=usiar-app-secrets \
+            --set operatorSecretName=usiar-operator-secrets \
+            --set modelSecretName=usiar-model-provider-secrets \
+            --set jobTimeoutSeconds=300 \
             > /tmp/usiar-drain-rendered.yaml
           grep -F "terminationGracePeriodSeconds: 360" /tmp/usiar-drain-rendered.yaml
           if helm template usiar deploy/helm/usiar --set jobTimeoutSeconds=0 >/dev/null 2>&1; then
