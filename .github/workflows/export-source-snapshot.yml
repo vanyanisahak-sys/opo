@@ -1,0 +1,40 @@
+name: Export exact source snapshot for handoff
+
+on:
+  push:
+    branches:
+      - handoff/export-source-2026-12-28
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out handoff commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Export exact main snapshot
+        env:
+          SOURCE_SHA: 8bee313a8067d44a38c0896646bf80735aecbf09
+        run: |
+          set -euo pipefail
+          git cat-file -e "${SOURCE_SHA}^{commit}"
+          mkdir -p export
+          git archive --format=zip --prefix=USIAR/ "${SOURCE_SHA}" -o export/usiar-source.zip
+          printf '%s\n' "${SOURCE_SHA}" > export/SOURCE_COMMIT.txt
+          git show -s --format='%H%n%cs%n%s' "${SOURCE_SHA}" > export/SOURCE_METADATA.txt
+          sha256sum export/usiar-source.zip > export/SHA256SUMS.txt
+          unzip -t export/usiar-source.zip
+
+      - name: Upload source archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: usiar-source-8bee313a8067
+          path: export/
+          if-no-files-found: error
+          retention-days: 30
