@@ -75,6 +75,12 @@ class ArchiveBoundaryTests(unittest.TestCase):
 
 
 class ProductionSettingsTests(unittest.TestCase):
+    def test_job_timeout_is_bounded_in_all_environments(self):
+        for timeout in (0, 86401):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(ValidationError):
+                    Settings(environment="test", job_timeout_seconds=timeout)
+
     def test_production_rejects_insecure_object_store(self):
         with self.assertRaises(ValidationError):
             Settings(
