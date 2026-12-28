@@ -3,6 +3,9 @@ replicaCount:
   worker: 3
   dispatcher: 2
 
+# Shared RQ job timeout. Worker pod drain grace is this value plus 60 seconds.
+jobTimeoutSeconds: 1800
+
 image:
   repository: ghcr.io/vanyanisahak-sys/opo
   tag: "main"

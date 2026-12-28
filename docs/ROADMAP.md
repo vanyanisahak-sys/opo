@@ -21,6 +21,7 @@ A checkbox means the implementation and its evidence exist in this repository. I
 - [x] PostgreSQL knowledge persistence and tenant-scoped runtime telemetry ingestion with best-effort redaction.
 - [x] Idempotent research-job submissions, PostgreSQL transactional outbox and Redis/RQ dispatcher/worker.
 - [x] Retry handling, cancellation requests, readiness/liveness checks, request-size limits and Redis-backed rate limiting.
+- [x] Worker rollout drain grace is derived from the RQ job timeout, allowing warm SIGTERM shutdown without a premature Kubernetes SIGKILL.
 - [x] OpenTelemetry tracing/log export and Prometheus metrics for the API, dispatcher and worker.
 - [x] Docker Compose local service topology and Kubernetes Helm chart with hardened pod defaults, NetworkPolicies, PDB/HPA and migration/role-bootstrap hooks.
 - [x] CI across Python 3.11–3.13, PostgreSQL integration tests, Compose config validation and Helm lint/render.
