@@ -14,6 +14,7 @@ dependencies = [
   "alembic>=1.14,<2",
   "boto3>=1.35,<2",
   "fastapi>=0.115,<1",
+  "httpx>=0.27,<1",
   "opentelemetry-api>=1.29,<2",
   "opentelemetry-sdk>=1.29,<2",
   "opentelemetry-exporter-otlp-proto-http>=1.29,<2",
@@ -32,7 +33,6 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  "httpx>=0.27,<1",
   "pytest>=8,<10",
   "pytest-cov>=6,<8",
 ]
