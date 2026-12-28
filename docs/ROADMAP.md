@@ -46,7 +46,8 @@ A checkbox means the implementation and its evidence exist in this repository. I
 - [ ] AST-aware patch/path validation, deterministic policy gate and mutation testing.
 - [ ] Independent verification with genuinely separate model/provider configurations and non-LLM validators.
 - [x] Durable stage checkpoints, tenant-scoped progress visibility, cooperative stage cancellation and active Docker sandbox cancellation.
-- [ ] Immediate interruption of in-flight provider HTTP requests, stale-running-job recovery and queue-depth autoscaling.
+- [x] Cancel in-flight provider HTTP requests when a tenant cancels an active research stage.
+- [ ] Add stale-running-job recovery with worker lease fencing and queue-depth autoscaling.
 
 ## Production qualification still required
 
