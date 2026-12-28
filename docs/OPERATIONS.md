@@ -44,6 +44,10 @@ Inspect the research_jobs row for status, attempts and error_code, then correlat
 
 Failed jobs are not automatically safe to retry if the error is deterministic (invalid archive, unsupported image, malformed provider response). Fix the cause first.
 
+## Worker rollout and drain
+
+The worker Deployment sets `terminationGracePeriodSeconds` to `jobTimeoutSeconds + 60`. Keep `jobTimeoutSeconds` as the single shared chart value: both dispatcher and worker receive the same environment setting, so RQ job timeout and Kubernetes drain window stay aligned. RQ treats `SIGTERM` as a warm shutdown and waits for the active task; a second termination signal can force-kill the workhorse. See the [RQ worker shutdown documentation](https://python-rq.org/docs/workers/#taking-down-workers). A rollout can therefore wait up to the configured job timeout for a busy worker to finish. Do not lower the worker grace period to the generic API/dispatcher value. If a worker is force-killed, inspect its RQ execution and the corresponding `research_jobs` heartbeat/status before any manual retry to avoid duplicate execution.
+
 ## Outbox dispatch failures
 
 Alert: USIAROutboxDispatchFailures
