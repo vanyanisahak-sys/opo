@@ -1,3 +1,6 @@
+{{- if or (lt (int .Values.jobTimeoutSeconds) 1) (gt (int .Values.jobTimeoutSeconds) 86400) }}
+{{- fail "jobTimeoutSeconds must be between 1 and 86400 seconds" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,7 +27,7 @@ spec:
     spec:
       serviceAccountName: {{ include "usiar.serviceAccountName" . }}
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ add (int .Values.jobTimeoutSeconds) 60 }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- with .Values.image.pullSecrets }}
@@ -44,6 +47,8 @@ spec:
               value: production
             - name: USIAR_SERVICE_NAME
               value: usiar-worker
+            - name: USIAR_JOB_TIMEOUT_SECONDS
+              value: {{ .Values.jobTimeoutSeconds | quote }}
             - name: USIAR_DATABASE_URL
               valueFrom:
                 secretKeyRef:
